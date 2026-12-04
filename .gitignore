@@ -1,0 +1,17 @@
+.DS_Store
+# .NET
+bin/
+obj/
+publish/
+*.user
+.vs/
+# Xcode
+xcuserdata/
+DerivedData/
+*.xcuserstate
+# Android
+.gradle/
+build/
+local.properties
+.idea/
+*.iml
