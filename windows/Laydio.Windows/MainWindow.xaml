@@ -7,11 +7,13 @@
     <Window.SystemBackdrop>
         <MicaBackdrop />
     </Window.SystemBackdrop>
-    <Grid>
+    <Grid Background="{StaticResource LaydioBackgroundBrush}">
         <TextBlock
             HorizontalAlignment="Center"
             VerticalAlignment="Center"
             Style="{StaticResource TitleTextBlockStyle}"
+            FontWeight="Black"
+            Foreground="{StaticResource LaydioTextBrush}"
             Text="Laydio" />
     </Grid>
 </Window>
