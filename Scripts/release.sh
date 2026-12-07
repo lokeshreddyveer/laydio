@@ -25,7 +25,7 @@ ZIP="apple/dist/LaydioMusicBeta-$MAC-Mac.zip"; APP="apple/dist/Laydio.app"
 Scripts/check-no-secrets.sh || { echo "✘ secrets check failed. Nothing was uploaded."; exit 1; }
 if [ -d "$APP" ]; then
   codesign --verify --deep --strict "$APP" || { echo "✘ signature is not valid. Nothing was uploaded."; exit 1; }
-  codesign -dv "$APP" 2>&1 | grep -q "Developer ID Application" || { echo "✘ not signed with Developer ID. Nothing was uploaded."; exit 1; }
+  codesign -dvv "$APP" 2>&1 | grep -q "Developer ID Application" || { echo "✘ not signed with Developer ID. Nothing was uploaded."; exit 1; }
   xcrun stapler validate "$APP" >/dev/null || { echo "✘ not notarized and stapled. Nothing was uploaded."; exit 1; }
   V=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Contents/Info.plist")
   [ "$V" = "$MAC" ] || { echo "✘ the app is version $V, not $MAC. Nothing was uploaded."; exit 1; }
