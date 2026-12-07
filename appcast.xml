@@ -2,5 +2,15 @@
 <rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
   <channel>
     <title>Laydio Music Beta</title>
+    <item>
+      <title>Laydio Music Beta 0.1.45 (Apple silicon)</title>
+      <pubDate>Mon, 07 Dec 2026 03:11:12 -0000</pubDate>
+      <sparkle:version>45</sparkle:version>
+      <sparkle:shortVersionString>0.1.45</sparkle:shortVersionString>
+      <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <description><![CDATA[<h3>Laydio Music Beta 0.1.45</h3><ul><li>First Laydio Music Beta for Mac.</li><li>Notifications for new releases and podcast episodes, with quiet hours.</li><li>Settings is its own window, follows your theme and stays steady while the cover changes.</li><li>Radio from any song works whichever source it came from.</li></ul>]]></description>
+      <enclosure url="https://github.com/lokeshreddyveer/laydio/releases/download/2026.12.06/LaydioMusicBeta-0.1.45-Mac.zip" type="application/octet-stream" sparkle:edSignature="2h3A6f+F+DNb4qXA9okygt6+cQYSgWEXKJ8M8Mr3E22wtr3KGTFXuhcJY6VoRJS8WtWWNGp40oUJZDuoLogpBg==" length="65402477"/>
+    </item>
   </channel>
 </rss>
