@@ -1,0 +1,29 @@
+name: Checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  mac:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and test
+        working-directory: apple
+        run: swift test --no-parallel
+
+  ios:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build for the simulator
+        working-directory: ios
+        run: python3 Scripts/update-sources.py && python3 Scripts/generate-project.py && xcodebuild -project Laydio.xcodeproj -scheme Laydio -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
+
+  secrets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: Scripts/check-no-secrets.sh

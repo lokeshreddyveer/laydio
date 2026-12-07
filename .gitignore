@@ -15,3 +15,29 @@ build/
 local.properties
 .idea/
 *.iml
+# Apple
+apple/.build/
+apple/dist/
+# Built-in service keys: generated at build time from the owner's key folder, never committed
+apple/Sources/Laydio/Generated/
+# The karaoke model is rebuilt by apple/Scripts/fetch-karaoke-model.sh
+apple/Resources/Models/
+# iOS
+ios/.signing-team
+ios/Laydio.xcodeproj/project.xcworkspace/xcuserdata/
+ios/Laydio.xcodeproj/xcuserdata/
+ios/build/
+
+
+# Signing material and local secrets (never committed)
+*.provisionprofile
+*.mobileprovision
+*.p12
+*.p8
+*.pem
+*.xcarchive
+.env*
+*.keystore
+*.jks
+# Local test results
+*.xcresult
