@@ -1,0 +1,247 @@
+import SwiftUI
+
+// What the Library tabs draw below the controls: collections of cards or rows, the history list, the empty and loading states.
+
+/// Set by the touch Library (iPhone and iPad): its lists and collections draw their touch rows and grids. Off everywhere else, so the Mac and every other page are as they were.
+private struct MusicTouchLibraryKey: EnvironmentKey { static let defaultValue = false }
+/// A card in a grid cell takes the cell's width instead of its fixed shelf width.
+private struct MusicCardFillsCellKey: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues {
+    var musicTouchLibrary: Bool { get { self[MusicTouchLibraryKey.self] } set { self[MusicTouchLibraryKey.self] = newValue } }
+    var musicCardFillsCell: Bool { get { self[MusicCardFillsCellKey.self] } set { self[MusicCardFillsCellKey.self] = newValue } }
+}
+
+/// The touch Library's grid: as many columns as the width holds at a comfortable cover size, fewer at the accessibility text sizes so titles stay readable.
+/// A phone gets two (three on a wide one in landscape), an iPad four to six.
+enum MusicLibraryTouchGrid {
+    static func columns(cls: MusicLayoutClass, accessibility: Bool) -> [GridItem] {
+        let pad = cls >= .medium
+        let minimum: CGFloat = accessibility ? (pad ? 260 : 300) : (pad ? 168 : 148)
+        return [GridItem(.adaptive(minimum: minimum, maximum: pad ? 240 : 230), spacing: spacing(cls: cls), alignment: .top)]
+    }
+    static func spacing(cls: MusicLayoutClass) -> CGFloat { cls >= .medium ? 20 : 14 }
+}
+
+/// Albums, artists or playlists as a grid of cards, a list or a compact list. Lazy; the covers just past the last visible one are warmed in a
+/// bounded window under `owner` and dropped when the collection leaves.
+struct MusicLibraryCollection<Item: Sendable, Card: View, Row: View>: View {
+    let items: [Item]
+    /// A stable, unique id for each item (the `uid` of a song, album or artist).
+    let idPath: KeyPath<Item, String>
+    let mode: MusicLibraryViewMode
+    let owner: String
+    let artworkClass: MusicArtworkClass
+    let thumbs: (Item) -> [MusicThumbnail]
+    /// A heading above the first row of each group (the first letter of a name), for lists and compact lists only.
+    var section: ((Item) -> String)? = nil
+    @ViewBuilder var card: (Item) -> Card
+    @ViewBuilder var row: (Item, Bool) -> Row
+    /// The owner's revision of `items` (see `MusicLibraryListModel.revision`): the numbered list is kept until it changes instead of rebuilt each pass.
+    var revision: Int? = nil
+    @State private var seen = MusicVisibleRows()
+    @State private var memo = NumberedMemo()
+    @Environment(\.displayScale) private var displayScale
+    @Environment(\.musicTouchLibrary) private var touch
+    @Environment(\.musicLayoutClass) private var cls
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        #if DEBUG
+        let _ = MusicBodyCounter.tick("Collection")
+        #endif
+        Group {
+            if mode == .grid {
+                let columns = touch ? MusicLibraryTouchGrid.columns(cls: cls, accessibility: typeSize.isAccessibilitySize) : MusicLayout.gridColumns
+                LazyVGrid(columns: columns, spacing: touch ? MusicLibraryTouchGrid.spacing(cls: cls) + 8 : MusicSpace.md) {
+                    ForEach(numbered) { n in
+                        card(n.item).onAppear { note(n.index) }
+                    }
+                }
+                .environment(\.musicCardFillsCell, touch)
+            } else {
+                LazyVStack(spacing: touch ? 0 : MusicSpace.xxs) {
+                    ForEach(numbered) { n in
+                        if let section, n.index == 0 || section(items[n.index - 1]) != section(n.item) {
+                            if touch {
+                                // a letter heading in the touch list: the letter in the accent's quiet weight, on its own line
+                                Text(verbatim: section(n.item)).font(.system(.footnote, weight: .semibold)).foregroundStyle(ColorTokens.textSecondary)
+                                    .padding(.top, MusicSpace.md).padding(.bottom, MusicSpace.xxs)
+                                    .frame(maxWidth: .infinity, alignment: .leading).accessibilityAddTraits(.isHeader)
+                            } else {
+                                Text(verbatim: section(n.item)).musicText(.caption).foregroundStyle(ColorTokens.textTertiary).padding(.top, MusicSpace.sm).padding(.leading, MusicSpace.sm)
+                                    .frame(maxWidth: .infinity, alignment: .leading).accessibilityAddTraits(.isHeader)
+                            }
+                        }
+                        row(n.item, mode == .compact).onAppear { note(n.index) }
+                    }
+                }
+            }
+        }
+        .onDisappear { seen.cancel(); MusicArtworkPrefetcher.shared.cancel(owner: owner) }
+    }
+
+    private struct Numbered: Identifiable { let index: Int; let item: Item; let id: String }
+    @MainActor private final class NumberedMemo { var key: String?; var list: [Numbered] = [] }
+    private var numbered: [Numbered] {
+        let key = revision.map { "\($0)|\(items.count)" }
+        if let key, memo.key == key { return memo.list }
+        let list = items.indices.map { Numbered(index: $0, item: items[$0], id: items[$0][keyPath: idPath]) }
+        if let key { memo.key = key; memo.list = list }
+        return list
+    }
+
+    private func note(_ i: Int) {
+        seen.rows.insert(i)
+        seen.touch { warm() }
+    }
+
+    private func warm() {
+        guard let last = seen.rows.max(), last + 1 < items.count else { return }
+        let next = items[(last + 1)..<min(items.count, last + 1 + MusicArtworkPrefetcher.defaultWindow)]
+        let addresses = next.compactMap { thumbs($0).best(minSide: artworkClass.requestPoints) }
+        MusicArtworkPrefetcher.shared.prefetch(addresses: addresses, artworkClass: artworkClass, scale: displayScale, priority: .low, owner: owner)
+        // Keep the set small: only the rows near the end matter.
+        if seen.rows.count > 200 { seen.rows = seen.rows.filter { $0 > last - 100 } }
+    }
+}
+
+/// An album, artist or playlist as one line: cover, name, a second line, a count on the right.
+struct MusicLibraryEntityRow: View {
+    let title: String
+    var subtitle: String = ""
+    var trailing: String = ""
+    let thumbs: [MusicThumbnail]
+    var round = false
+    var compact = false
+    var entity: MusicEntity?
+    /// A playlist's song covers: its picture is a local 2x2 of the distinct ones (or the first alone) instead of the first song's cover.
+    var members: [[MusicThumbnail]]?
+    let hub: MusicHub
+    var remove: (label: String, action: () -> Void)? = nil
+    let action: () -> Void
+    @State private var hovering = false
+    @Environment(\.musicTouchLibrary) private var touch
+
+    private var cover: CGFloat { compact ? MusicSpace.xl : MusicSpace.huge }
+
+    var body: some View {
+        #if os(iOS)
+        if touch { MusicLibraryTouchEntityRow(title: title, subtitle: subtitle, trailing: trailing, thumbs: thumbs, round: round, compact: compact, entity: entity, members: members, hub: hub, remove: remove, action: action) }
+        else { desktop }
+        #else
+        desktop
+        #endif
+    }
+
+    private var desktop: some View {
+        HStack(spacing: MusicSpace.sm) {
+            if let members {
+                MusicPlaylistCoverArt(members: members, name: title, size: cover, corner: MusicCorner.control)
+            } else {
+                MusicArtwork(thumbs, size: cover, corner: round ? cover / 2 : MusicCorner.control,
+                             subject: entity.map { MusicArtworkSubject.derive($0) } ?? (round ? MusicArtworkSubject.personNamed(title) : nil))
+            }
+            VStack(alignment: .leading, spacing: 0) {
+                Text(verbatim: title).musicText(.body).foregroundStyle(ColorTokens.textPrimary).lineLimit(1)
+                if !compact, !subtitle.isEmpty { Text(verbatim: subtitle).musicText(.secondary).foregroundStyle(ColorTokens.textSecondary).lineLimit(1) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if compact, !subtitle.isEmpty {
+                Text(verbatim: subtitle).musicText(.secondary).foregroundStyle(ColorTokens.textSecondary).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if !trailing.isEmpty { Text(verbatim: trailing).musicText(.secondary).monospacedDigit().foregroundStyle(ColorTokens.textTertiary) }
+        }
+        .padding(.horizontal, MusicSpace.sm).frame(height: compact ? MusicLibraryRowMetrics.compactHeight : MusicLibraryRowMetrics.tableHeight + MusicSpace.xs)
+        .background(hovering ? ColorTokens.elevated : Color.clear, in: RoundedRectangle(cornerRadius: MusicCorner.control, style: .continuous))
+        .contentShape(Rectangle())
+        .onHover { hovering = $0 }
+        .onTapGesture(perform: action)
+        .contextMenu {
+            if let entity {
+                Button("Play", systemImage: "play.fill") { Task { await MusicEntityActions.play(entity, hub: hub) } }.atlas("control.music.libraryEntityPlay")
+                Button("Shuffle", systemImage: "shuffle") { Task { await MusicEntityActions.play(entity, shuffle: true, hub: hub) } }.atlas("control.music.libraryEntityShuffle")
+                Button("Add to Queue", systemImage: "text.badge.plus") { Task { await MusicEntityActions.addToQueue(entity, hub: hub) } }.atlas("control.music.libraryEntityQueue")
+            }
+            if let entity, let t = MusicLibraryPins.target(entity) {
+                let on = hub.library.isPinned(t.kind, t.key)
+                Button(on ? Localized.string("Unpin from Your Library") : Localized.string("Pin to Your Library"), systemImage: on ? "pin.slash" : "pin") { hub.library.togglePin(t.kind, t.key) }.atlas("control.music.libraryPin")
+            }
+            if let remove {
+                LaydioDivider()
+                Button(remove.label, systemImage: "trash", role: .destructive, action: remove.action).atlas("control.music.historyRemove")
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(Text(verbatim: [title, subtitle].filter { !$0.isEmpty }.joined(separator: ", ")))
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction(.default, action)
+        .atlasCovers("control.music.libraryRow")
+    }
+}
+
+// MARK: - states
+
+/// Placeholders with the geometry of what will load: cards in a grid, or rows.
+struct MusicLibrarySkeleton: View {
+    let mode: MusicLibraryViewMode
+    var body: some View {
+        Group {
+            if mode == .grid {
+                LazyVGrid(columns: MusicLayout.gridColumns, spacing: MusicSpace.md) {
+                    ForEach(0..<12, id: \.self) { _ in MusicSkeletonCard(width: MusicCardGeometry.defaultWidth) }
+                }
+            } else {
+                VStack(spacing: MusicSpace.xxs) {
+                    ForEach(0..<10, id: \.self) { _ in MusicSkeletonRow().frame(height: MusicLibraryRowMetrics.tableHeight).padding(.horizontal, MusicSpace.sm) }
+                }
+            }
+        }
+        .musicSkeletonPulse()
+        .accessibilityElement(children: .ignore).accessibilityLabel("Loading your library")
+    }
+}
+
+/// An empty tab: what it is for, and real ways to fill it. Each button opens something that already exists (the page performs it).
+struct MusicLibraryEmptyView: View {
+    let tab: MusicLibraryTab
+    var perform: (MusicLibraryEmptyAction) -> Void
+
+    private var copy: (title: String, message: String) {
+        switch tab {
+        case .overview, .songs: (Localized.string("Your library is empty"), Localized.string("Songs you like, playlists you make and music you bring in show up here."))
+        case .albums: (Localized.string("No saved albums yet"), Localized.string("Save an album from its page and it will be kept here."))
+        case .artists: (Localized.string("No followed artists yet"), Localized.string("Follow an artist from their page to find them here."))
+        case .playlists: (Localized.string("No playlists yet"), Localized.string("Make a playlist, or bring ones you already have."))
+        case .podcasts: (Localized.string("No saved episodes yet"), Localized.string("Episodes you like are listed here."))
+        case .history: (Localized.string("Nothing played yet"), Localized.string("Songs you play are listed here, on this device only."))
+        case .local: (Localized.string("No local files yet"), Localized.string("Add a music folder to play files stored on this Mac. Nothing is uploaded."))
+        }
+    }
+
+    var body: some View {
+        VStack(spacing: MusicSpace.md) {
+            MusicEmptyState(glyph: tab == .history ? .note : .emptyLibrary, title: copy.title, message: copy.message)
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 230, maximum: 320), spacing: MusicSpace.sm, alignment: .top)], spacing: MusicSpace.sm) {
+                ForEach(MusicLibraryEmptyAction.actions(for: tab)) { a in
+                    Button { perform(a) } label: {
+                        HStack(alignment: .top, spacing: MusicSpace.sm) {
+                            Image(systemName: a.symbol).font(MusicTokens.iconMedium).foregroundStyle(ColorTokens.textSecondary).frame(width: MusicSpace.xl)
+                            VStack(alignment: .leading, spacing: MusicSpace.xxs) {
+                                Text(verbatim: a.title).musicText(.card)
+                                Text(verbatim: a.detail).musicText(.caption).foregroundStyle(ColorTokens.textSecondary).multilineTextAlignment(.leading)
+                            }
+                            Spacer(minLength: 0)
+                        }
+                        .padding(MusicSpace.sm).frame(maxWidth: .infinity, alignment: .leading)
+                        .background(ColorTokens.elevated, in: RoundedRectangle(cornerRadius: MusicCorner.compactCard, style: .continuous))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).hoverHighlight().accessibilityLabel(Text(verbatim: a.title)).accessibilityHint(Text(verbatim: a.detail))
+                    .atlasCovers("control.music.libraryEmptyAction")
+                }
+            }
+            .frame(maxWidth: 760)
+        }
+        .frame(maxWidth: .infinity)
+    }
+}
