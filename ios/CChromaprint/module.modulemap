@@ -1,0 +1,4 @@
+module CChromaprint {
+    header "../../apple/Sources/CChromaprint/include/chromaprint.h"
+    export *
+}
