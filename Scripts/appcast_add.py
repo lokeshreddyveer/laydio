@@ -3,6 +3,7 @@
 
   appcast_add.py FEED VERSION BUILD URL SIGN_ATTRIBUTES NOTES ARCH
 
+NOTES is HTML (Scripts/notes_html.py turns the release notes into it).
 ARCH is `arm64` (Apple silicon) or `x86_64` (Intel). An arm64 item carries `<sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>`
 (Sparkle 2.9 and later), so an Intel Mac is never offered a file it cannot run.
 
@@ -35,7 +36,7 @@ item = f"""    <item>
       <sparkle:version>{build}</sparkle:version>
       <sparkle:shortVersionString>{version}</sparkle:shortVersionString>
 {requirement}      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-      <description><![CDATA[{html.escape(notes)}]]></description>
+      <description><![CDATA[{notes.replace(']]>', ']]&gt;')}]]></description>
       <enclosure url="{url}" type="application/octet-stream" {sign}/>
     </item>
 """

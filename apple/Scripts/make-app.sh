@@ -57,4 +57,6 @@ if [ -n "${LAYDIO_SIGN_IDENTITY:-}" ] && [ -f "$PROFILE" ]; then
 else
   codesign --force --deep --sign "${LAYDIO_SIGN_IDENTITY:--}" "$APP"
 fi
+# The commit this app was built from: the release checks refuse files built from other code than the one being released.
+git rev-parse HEAD > dist/Laydio.commit 2>/dev/null || true
 echo "✔ $APP ($VERSION, build $BUILD, $CONFIG)"
