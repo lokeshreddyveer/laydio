@@ -112,7 +112,7 @@ struct SponsorBlockClient: SponsorSegmentsFetching {
         let host: String
         init(_ host: String) { self.host = host }
         func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
-                        completionHandler: @escaping (URLRequest?) -> Void) {
+                        completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
             completionHandler(request.url?.host == host && request.url?.scheme == "https" ? request : nil)
         }
     }

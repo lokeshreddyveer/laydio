@@ -129,7 +129,7 @@ private final class DownloadDelegate: NSObject, URLSessionDownloadDelegate, @unc
     private let lock = NSLock()
 
     /// A redirect to another host, port or scheme repeats the request without the logins we sent (see RedirectPolicy).
-    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
         completionHandler(RedirectPolicy.sanitized(request, after: task.originalRequest ?? request))
     }
 
@@ -189,7 +189,7 @@ private final class DownloadDelegate: NSObject, URLSessionDownloadDelegate, @unc
 final class CheckedRedirectGuard: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
     private let allow: (@Sendable (URL) -> Bool)?
     init(allow: (@Sendable (URL) -> Bool)?) { self.allow = allow }
-    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
         if let allow, let u = request.url, !allow(u) { completionHandler(nil); return }
         completionHandler(RedirectPolicy.sanitized(request, after: task.originalRequest ?? request))
     }

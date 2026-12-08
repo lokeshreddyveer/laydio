@@ -97,7 +97,7 @@ final class HTTPChunkStream: NSObject, URLSessionDataDelegate, AsyncSequence, @u
     // MARK: URLSessionDataDelegate
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
-                    completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
+                    completionHandler: @escaping @Sendable (URLSession.ResponseDisposition) -> Void) {
         lock.lock()
         self.response = response
         let w = responseWaiter; responseWaiter = nil
@@ -136,7 +136,7 @@ final class HTTPChunkStream: NSObject, URLSessionDataDelegate, AsyncSequence, @u
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
-                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+                    newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
         if let allowRedirect, let u = request.url, !allowRedirect(u) { completionHandler(nil); return }
         completionHandler(RedirectPolicy.sanitized(request, after: task.originalRequest ?? request))
     }
