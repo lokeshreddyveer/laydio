@@ -1,5 +1,9 @@
 import Foundation
+#if canImport(CryptoKit)
 import CryptoKit
+#else
+import Crypto
+#endif
 
 // The client identities YouTube Music's own apps use, the request context built from them, and the session seam that lets a signed-in
 // account be plugged in later. Version strings rotate every few months, so they are data (`YTMClientTable`) and can be replaced from an

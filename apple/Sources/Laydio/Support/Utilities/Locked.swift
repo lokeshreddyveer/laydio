@@ -1,5 +1,7 @@
 import Foundation
+#if canImport(os)
 import os
+#endif
 
 /// A value shared between threads, behind one lock. The one place for hand-rolled shared state: the compiler checks `Sendable` for real
 /// (no `@unchecked`), so a mutable field cannot be added outside the lock.

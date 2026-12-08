@@ -1,66 +1,6 @@
 import Foundation
 import AVFoundation
 
-/// Lyrics that live next to a local audio file (`song.lrc`, `song.ttml`) or inside it (ID3 synced and unsynced lyrics, MP4 lyrics).
-/// Nothing leaves the device. Answers only for local files.
-struct LocalLyricsProvider: MusicLyricsRequestProvider {
-    static let maxFileBytes = 1_048_576
-    static let name = MusicLyricsSources.name(MusicLyricsSources.localOwn)
-
-    init() {}
-
-    var info: MusicProviderInfo {
-        MusicProviderInfo(id: MusicLyricsSources.localOwn, name: Self.name, summary: "Lyrics files next to your music files, and lyrics stored inside them.",
-                          privacyNote: "Reads only the lyrics files and tags of local songs. Nothing is sent anywhere.")
-    }
-    var capabilities: MusicCapabilities { [.lyrics] }
-
-    func lyrics(for request: MusicLyricsRequest) async throws -> MusicLyrics? {
-        guard request.isLocal, let file = request.localFileURL else { return nil }
-        return await Task.detached(priority: .utility) { await Self.read(file) }.value
-    }
-
-    static func read(_ file: URL) async -> MusicLyrics? {
-        for ext in ["ttml", "lrc"] {
-            if let side = sidecar(for: file, ext: ext), let l = parseFile(side) { return l }
-        }
-        if let l = ID3Lyrics.read(file) { return l }
-        return await mp4Lyrics(file)
-    }
-
-    /// Any file with the same name and the extension, in any letter case.
-    static func sidecar(for audio: URL, ext: String) -> URL? {
-        let dir = audio.deletingLastPathComponent()
-        let stem = audio.deletingPathExtension().lastPathComponent.lowercased()
-        let files = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
-        return files.first { $0.pathExtension.lowercased() == ext && $0.deletingPathExtension().lastPathComponent.lowercased() == stem }
-    }
-
-    /// A lyrics file the person picked (also used for the import action). Larger than 1 MiB is refused.
-    static func parseFile(_ url: URL) -> MusicLyrics? {
-        guard let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize, size <= maxFileBytes,
-              let data = try? Data(contentsOf: url), let text = decode(data) else { return nil }
-        return MusicLyricsParsers.lyrics(from: text, source: name, provider: MusicLyricsSources.localOwn)
-    }
-
-    static func decode(_ data: Data) -> String? {
-        if data.starts(with: [0xFF, 0xFE]) || data.starts(with: [0xFE, 0xFF]) { return String(data: data, encoding: .utf16) }
-        if data.starts(with: [0xEF, 0xBB, 0xBF]) { return String(data: data.dropFirst(3), encoding: .utf8) }
-        return String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1)
-    }
-
-    private static func mp4Lyrics(_ file: URL) async -> MusicLyrics? {
-        let asset = AVURLAsset(url: file)
-        guard let items = try? await asset.load(.metadata) else { return nil }
-        for item in items where item.identifier == .iTunesMetadataLyrics {
-            if let s = try? await item.load(.stringValue) {
-                return MusicLyricsParsers.lyrics(from: s, source: name, provider: MusicLyricsSources.localOwn)
-            }
-        }
-        return nil
-    }
-}
-
 /// A small ID3v2 reader for the lyric frames only (USLT, SYLT; v2.2 names ULT, SLT).
 enum ID3Lyrics {
     static func read(_ file: URL) -> MusicLyrics? {
@@ -171,5 +111,65 @@ enum ID3Lyrics {
             pos = next + 4
         }
         return out.isEmpty ? nil : out.sorted { $0.timeMs < $1.timeMs }
+    }
+}
+
+/// Lyrics that live next to a local audio file (`song.lrc`, `song.ttml`) or inside it (ID3 synced and unsynced lyrics, MP4 lyrics).
+/// Nothing leaves the device. Answers only for local files.
+struct LocalLyricsProvider: MusicLyricsRequestProvider {
+    static let maxFileBytes = 1_048_576
+    static let name = MusicLyricsSources.name(MusicLyricsSources.localOwn)
+
+    init() {}
+
+    var info: MusicProviderInfo {
+        MusicProviderInfo(id: MusicLyricsSources.localOwn, name: Self.name, summary: "Lyrics files next to your music files, and lyrics stored inside them.",
+                          privacyNote: "Reads only the lyrics files and tags of local songs. Nothing is sent anywhere.")
+    }
+    var capabilities: MusicCapabilities { [.lyrics] }
+
+    func lyrics(for request: MusicLyricsRequest) async throws -> MusicLyrics? {
+        guard request.isLocal, let file = request.localFileURL else { return nil }
+        return await Task.detached(priority: .utility) { await Self.read(file) }.value
+    }
+
+    static func read(_ file: URL) async -> MusicLyrics? {
+        for ext in ["ttml", "lrc"] {
+            if let side = sidecar(for: file, ext: ext), let l = parseFile(side) { return l }
+        }
+        if let l = ID3Lyrics.read(file) { return l }
+        return await mp4Lyrics(file)
+    }
+
+    /// Any file with the same name and the extension, in any letter case.
+    static func sidecar(for audio: URL, ext: String) -> URL? {
+        let dir = audio.deletingLastPathComponent()
+        let stem = audio.deletingPathExtension().lastPathComponent.lowercased()
+        let files = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
+        return files.first { $0.pathExtension.lowercased() == ext && $0.deletingPathExtension().lastPathComponent.lowercased() == stem }
+    }
+
+    /// A lyrics file the person picked (also used for the import action). Larger than 1 MiB is refused.
+    static func parseFile(_ url: URL) -> MusicLyrics? {
+        guard let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize, size <= maxFileBytes,
+              let data = try? Data(contentsOf: url), let text = decode(data) else { return nil }
+        return MusicLyricsParsers.lyrics(from: text, source: name, provider: MusicLyricsSources.localOwn)
+    }
+
+    static func decode(_ data: Data) -> String? {
+        if data.starts(with: [0xFF, 0xFE]) || data.starts(with: [0xFE, 0xFF]) { return String(data: data, encoding: .utf16) }
+        if data.starts(with: [0xEF, 0xBB, 0xBF]) { return String(data: data.dropFirst(3), encoding: .utf8) }
+        return String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1)
+    }
+
+    private static func mp4Lyrics(_ file: URL) async -> MusicLyrics? {
+        let asset = AVURLAsset(url: file)
+        guard let items = try? await asset.load(.metadata) else { return nil }
+        for item in items where item.identifier == .iTunesMetadataLyrics {
+            if let s = try? await item.load(.stringValue) {
+                return MusicLyricsParsers.lyrics(from: s, source: name, provider: MusicLyricsSources.localOwn)
+            }
+        }
+        return nil
     }
 }

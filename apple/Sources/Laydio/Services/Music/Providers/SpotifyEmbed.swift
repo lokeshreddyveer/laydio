@@ -55,15 +55,7 @@ enum SpotifyEmbedPage {
 
 // MARK: - Browsable shape
 
-struct SpotifyEmbedRow: Sendable, Equatable {
-    var id: String
-    var title: String
-    var artists: [String]
-    var durationMs: Int64
-    var explicit: Bool
-    /// A ~30 s preview clip when the row carries one (usually only a single-track page does).
-    var previewURL: String? = nil
-}
+// MARK: - Fetching
 
 struct SpotifyEmbedEntity: Sendable {
     var kind: SpotifyLink.Kind
@@ -153,8 +145,6 @@ struct SpotifyEmbedEntity: Sendable {
     }
 }
 
-// MARK: - Fetching
-
 struct SpotifyEmbedClient: Sendable {
     var http: MusicHTTP = MusicHTTP()
 
@@ -167,4 +157,14 @@ struct SpotifyEmbedClient: Sendable {
         catch ImportError.private { throw MusicError.notFound }
         catch { throw MusicError.network("Spotify's page looks different from what was expected") }
     }
+}
+
+struct SpotifyEmbedRow: Sendable, Equatable {
+    var id: String
+    var title: String
+    var artists: [String]
+    var durationMs: Int64
+    var explicit: Bool
+    /// A ~30 s preview clip when the row carries one (usually only a single-track page does).
+    var previewURL: String? = nil
 }

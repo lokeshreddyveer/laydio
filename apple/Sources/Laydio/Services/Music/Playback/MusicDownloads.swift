@@ -85,7 +85,15 @@ final class MusicDownloadBridge: NSObject, URLSessionDownloadDelegate, @unchecke
         let ns = error as NSError
         onFinished(task.taskIdentifier, .failure(MusicDownloadFailure(
             message: ns.code == NSURLErrorCancelled ? "Cancelled." : ns.localizedDescription,
-            resumeData: ns.userInfo[NSURLSessionDownloadTaskResumeData] as? Data)))
+            resumeData: Self.resumeData(in: ns))))
+    }
+
+    private static func resumeData(in error: NSError) -> Data? {
+#if canImport(Darwin)
+        error.userInfo[NSURLSessionDownloadTaskResumeData] as? Data
+#else
+        nil
+#endif
     }
 }
 
@@ -285,8 +293,12 @@ final class MusicDownloads {
     }
 
     nonisolated static func availableBytes(_ url: URL) -> Int64? {
+#if canImport(Darwin)
         let values = try? url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
         return values?.volumeAvailableCapacityForImportantUsage
+#else
+        return (try? FileManager.default.attributesOfFileSystem(forPath: url.path))?[.systemFreeSize] as? Int64
+#endif
     }
 
     // MARK: running
@@ -424,7 +436,9 @@ final class MusicDownloads {
                 Task { @MainActor [weak self] in self?.finished(taskID, result) }
             })
         let config = URLSessionConfiguration.default
+#if canImport(Darwin)
         config.waitsForConnectivity = false
+#endif
         let s = MusicTransfer.session(configuration: config, delegate: b)
         bridge = b; session = s
         return s
@@ -458,6 +472,7 @@ final class MusicDownloads {
     /// Writes the tags into the staged file before it is moved into place. Tagging is best effort: any problem leaves the file untagged
     /// and records a note, and the download still succeeds.
     private func tagThenFinalize(_ id: String, staged: URL) {
+#if canImport(AVFoundation)
         guard tagsEnabled(), let track = items.first(where: { $0.id == id })?.track else { finalize(id, staged: staged, note: nil); return }
         let kind = streamKinds[id] ?? ("", "")
         let http = tagHTTP
@@ -474,6 +489,9 @@ final class MusicDownloads {
             }
             self.finalize(id, staged: staged, note: note)
         }
+    #else
+        finalize(id, staged: staged, note: nil)   // tags are written with Apple's media framework
+#endif
     }
 
     private func finalize(_ id: String, staged: URL, note: String?) {

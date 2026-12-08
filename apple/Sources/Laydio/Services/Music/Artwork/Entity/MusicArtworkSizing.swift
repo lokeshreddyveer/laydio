@@ -1,6 +1,10 @@
 import Foundation
+#if canImport(CoreGraphics)
 import CoreGraphics
+#endif
+#if canImport(ImageIO)
 import ImageIO
+#endif
 
 // Right-sized pictures. Each place a picture is drawn (a slot) asks for the size it draws, the address is rewritten to that size where the host
 // supports it, a failed sized request falls back to the original address once, and a host's "missing" placeholder is treated as missing.
@@ -149,10 +153,14 @@ enum MusicArtworkPlaceholder {
     /// The video host answers a missing big thumbnail with a grey 120 x 90 picture (sometimes a 404). A real `default.jpg` is 120 x 90 too, so that name is exempt.
     /// The same check on the downloaded bytes, before decoding (a decode to a small bucket would hide the native size).
     static func isMissing(address: String, data: Data) -> Bool {
+#if canImport(ImageIO)
         guard address.contains("ytimg.com"), data.count < 20_000, let src = CGImageSourceCreateWithData(data as CFData, nil),
               let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
               let w = props[kCGImagePropertyPixelWidth] as? Int, let h = props[kCGImagePropertyPixelHeight] as? Int else { return false }
         return isMissing(address: address, width: w, height: h)
+#else
+        return false
+#endif
     }
 
     static func isMissing(address: String, width: Int, height: Int) -> Bool {

@@ -1,5 +1,9 @@
 import Foundation
+#if canImport(CryptoKit)
 import CryptoKit
+#else
+import Crypto
+#endif
 
 // Comments on a video: reading threads and replies, voting, posting, replying, editing and deleting. This file is the model and the
 // client calls; the panel that shows them belongs to the player chrome.

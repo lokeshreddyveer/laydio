@@ -1,5 +1,7 @@
 import Foundation
+#if canImport(os)
 import os
+#endif
 
 /// Signposts for the smoothness work: open Instruments (Hitches, os_signpost) and filter on subsystem "com.laydio.music" and category "Smooth".
 /// They cost next to nothing when no tool is attached, and carry no titles, addresses or logins: names only.

@@ -1,5 +1,9 @@
 import Foundation
+#if canImport(CryptoKit)
 import CryptoKit
+#else
+import Crypto
+#endif
 
 /// The one place that turns bytes into hex text and hashes strings, so no file carries its own copy.
 enum MusicHash {

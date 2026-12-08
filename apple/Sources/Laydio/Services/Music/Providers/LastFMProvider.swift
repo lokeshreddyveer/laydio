@@ -1,5 +1,9 @@
 import Foundation
+#if canImport(CryptoKit)
 import CryptoKit
+#else
+import Crypto
+#endif
 
 /// Last.fm scrobbling with the person's own API account: they create a key and secret at last.fm/api and paste them with a session key.
 /// Nothing is embedded in the app.

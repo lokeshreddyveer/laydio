@@ -1,5 +1,7 @@
 import Foundation
+#if canImport(os)
 import os
+#endif
 
 /// The last composed feed, kept on disk so Listen Now paints at once on the next launch and recomposes quietly behind it. It lives in Caches (not
 /// backed up, rebuildable, removed by the privacy wipe). Only what the feed itself holds is written: items the person already has or public items.

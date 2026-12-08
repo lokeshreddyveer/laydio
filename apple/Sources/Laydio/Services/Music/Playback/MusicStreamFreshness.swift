@@ -1,5 +1,9 @@
 import Foundation
+#if canImport(CryptoKit)
 import CryptoKit
+#else
+import Crypto
+#endif
 
 // Rules that keep a failed or expired stream address from being served again: how long a signed address may still be used, a bounded
 // memory of addresses that failed, the hook a provider implements to drop its own cached copy, and the redaction used by the failure log.

@@ -137,6 +137,9 @@ enum MusicRomanizer {
     private static func isHiragana(_ s: String) -> Bool { !s.isEmpty && s.unicodeScalars.allSatisfy { (0x3040...0x309F).contains($0.value) } }
 
     private static func japaneseReading(_ run: String) -> String {
+#if !canImport(Darwin)
+        return pinyin(run)   // the Japanese tokenizer is Apple's; other platforms get the plain transliteration
+#else
         let cf = run as CFString
         let len = CFStringGetLength(cf)
         guard len > 0 else { return run }
@@ -178,6 +181,7 @@ enum MusicRomanizer {
             prevText = t.text
         }
         return result
+#endif
     }
 
     private static func fixLongVowels(_ s: String) -> String {

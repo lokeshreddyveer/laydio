@@ -214,7 +214,7 @@ struct MusicTasteModel: Sendable {
     /// One skip-gram step on two bags: the means are pulled together (positive) or pushed apart (negative) through a logistic score.
     private static func update(_ table: inout [[Float]], _ a: [(Int, Float)], _ b: [(Int, Float)], positive: Bool, lr: Float) {
         let ma = mean(table, a), mb = mean(table, b)
-        let s = 1 / (1 + exp(-dot(ma, mb) * 4))
+        let s = 1 / (1 + Float(exp(Double(-dot(ma, mb) * 4))))
         let g = ((positive ? 1 : 0) - s) * lr
         let ta = a.reduce(0) { $0 + $1.1 }, tb = b.reduce(0) { $0 + $1.1 }
         for (i, w) in a { for k in 0..<dim { table[i][k] += g * mb[k] * w / max(ta, 0.001) } }

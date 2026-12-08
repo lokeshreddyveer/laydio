@@ -472,3 +472,14 @@ struct MusicNavIcon: View {
         .musicIconAccessibility(label)
     }
 }
+
+extension MusicSection {
+    /// A drawn glyph where the icon set has one; the sidebar prefers it over the symbol.
+    var glyph: MusicGlyph? {
+        switch self {
+        case .radio: .radio
+        case .devices: .devices
+        default: nil
+        }
+    }
+}

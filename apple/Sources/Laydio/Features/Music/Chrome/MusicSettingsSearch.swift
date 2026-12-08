@@ -1,45 +1,6 @@
 import SwiftUI
 import Foundation
 
-/// The tabs of the Music settings, in the order of the rail.
-enum MusicSettingsTab: String, CaseIterable, Identifiable, Sendable {
-    case general, playback, lyrics, plugins, data, devices, privacy
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .general: "General"; case .playback: "Playback"; case .lyrics: "Lyrics"; case .plugins: "Sources & Plugins"
-        case .data: "Library & Storage"; case .devices: "Devices & Rooms"; case .privacy: "Privacy & About"
-        }
-    }
-    /// One line under the pane's title: what lives here.
-    var blurb: String {
-        switch self {
-        case .general: "How Music looks, and the choices that make it easier to use."
-        case .playback: "Sound, queue, crossfade, equalizer, output and what the player shows."
-        case .lyrics: "Where lyrics come from and how they are shown."
-        case .plugins: "Where music comes from: sources, plugins, accounts and scrobbling."
-        case .data: "Local folders, the audio cache, tools and backups."
-        case .devices: "Control Music from another device, or listen together."
-        case .privacy: "What Music learns, what it keeps, and how to clear it."
-        }
-    }
-    /// The tile colour of the pane in the Mac sidebar, as System Settings gives each pane its own.
-    var tileColor: Color {
-        switch self {
-        case .general: Color(white: 0.55); case .playback: Color(red: 0.96, green: 0.27, blue: 0.36); case .lyrics: Color(red: 0.62, green: 0.35, blue: 0.9)
-        case .plugins: Color(red: 0.2, green: 0.52, blue: 0.98); case .data: Color(red: 0.25, green: 0.74, blue: 0.4); case .devices: Color(red: 0.2, green: 0.7, blue: 0.85)
-        case .privacy: Color(red: 0.35, green: 0.4, blue: 0.95)
-        }
-    }
-    var symbol: String {
-        switch self {
-        case .general: "gearshape"; case .playback: "play.circle"; case .lyrics: "quote.bubble"; case .plugins: "puzzlepiece.extension"
-        case .data: "internaldrive"; case .devices: "airplayaudio"; case .privacy: "hand.raised"
-        }
-    }
-}
-
 /// A request to open Settings on a tab, optionally scrolled to one block.
 struct MusicSettingsRoute: Equatable, Sendable {
     var tab: MusicSettingsTab = .general

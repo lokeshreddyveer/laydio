@@ -1,5 +1,7 @@
 import Foundation
+#if canImport(os)
 import os
+#endif
 
 /// Measurement support for the performance baseline. Subsystem "perf", category "perf": filter on it in Instruments (os_signpost).
 /// Intervals cost next to nothing with no tool attached. Counters and main-thread database timing are OFF unless a benchmark switches them on

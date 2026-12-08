@@ -61,8 +61,10 @@ struct TMDBAccess: @unchecked Sendable {
         if !c.usesHeader { let existing = comps?.queryItems ?? []; comps?.queryItems = existing + [URLQueryItem(name: "api_key", value: c.secret)] }
         guard let u = comps?.url else { return nil }
         var req = URLRequest(url: u, timeoutInterval: timeout)
+#if canImport(Darwin)
         req.allowsConstrainedNetworkAccess = true          // Low Data Mode and hotspots never block TMDB
         req.allowsExpensiveNetworkAccess = true
+#endif
         req.setValue("application/json", forHTTPHeaderField: "Accept")
         if c.usesHeader { req.setValue("Bearer " + c.secret, forHTTPHeaderField: "Authorization") }
         return req

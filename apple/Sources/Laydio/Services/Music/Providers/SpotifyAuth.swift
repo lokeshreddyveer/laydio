@@ -4,6 +4,9 @@ import Network
 import Security
 #if os(macOS)
 import AppKit
+#elseif os(iOS)
+import AuthenticationServices
+import UIKit
 #endif
 
 // Spotify access, in three optional layers. Nothing is needed to open a pasted link (that uses the public embed pages, see SpotifyEmbed.swift).
@@ -252,7 +255,15 @@ actor SpotifyAuth {
     var port: UInt16 { store.read(Key.port).flatMap(UInt16.init) ?? Self.defaultPort }
     func setPort(_ p: UInt16) { store.write(String(p), for: Key.port) }
     /// The exact address the person must add under "Redirect URIs" in their Spotify app.
-    var redirectURI: String { "http://127.0.0.1:\(port)/callback" }
+    var redirectURI: String {
+        #if os(iOS)
+        Self.appRedirectURI       // iPhone and iPad cannot keep a loopback listener while Safari is in front: the system sign-in sheet hands the reply back through this address
+        #else
+        "http://127.0.0.1:\(port)/callback"
+        #endif
+    }
+    /// The address added under "Redirect URIs" in the person's Spotify app on iPhone and iPad.
+    static let appRedirectURI = "laydio://spotify-callback"
     var isSignedIn: Bool { store.read(Key.refresh) != nil }
     var hasAppKeys: Bool { clientID != nil && clientSecret != nil }
 
@@ -276,11 +287,16 @@ actor SpotifyAuth {
         guard let url = Self.authorizeURL(clientID: cid, redirectURI: redirect, challenge: SpotifyPKCE.challenge(for: verifier), state: state) else {
             throw MusicError.network("bad address")
         }
+        let cb: URL
+        #if os(iOS)
+        cb = try await SpotifyWebSignIn().run(url: url, scheme: "laydio")
+        #else
         let server = LoopbackCallbackServer(port: port)
         try await server.start()
         defer { server.stop() }
         guard await openURL(url) else { throw MusicError.unsupported("opening the browser for Spotify sign in on this device") }
-        let cb = try await server.waitForCallback(timeout: 180)
+        cb = try await server.waitForCallback(timeout: 180)
+        #endif
         let items = URLComponents(url: cb, resolvingAgainstBaseURL: false)?.queryItems ?? []
         func value(_ n: String) -> String? { items.first { $0.name == n }?.value }
         if value("error") != nil { throw MusicError.cancelled }
@@ -370,3 +386,31 @@ actor SpotifyAuth {
         return TokenSet(access: access, refresh: o.str("refresh_token"), expiresIn: Double(o.int("expires_in") ?? 3600))
     }
 }
+
+#if os(iOS)
+/// Spotify sign-in on iPhone and iPad: the system's secure sign-in sheet (Safari's session, so a saved Spotify login is reused). It returns the
+/// reply address to the app directly, so nothing listens on the device and nothing depends on the app staying in front.
+@MainActor
+final class SpotifyWebSignIn: NSObject, ASWebAuthenticationPresentationContextProviding {
+    private var session: ASWebAuthenticationSession?
+
+    func run(url: URL, scheme: String) async throws -> URL {
+        try await withCheckedThrowingContinuation { (cont: CheckedContinuation<URL, Error>) in
+            let s = ASWebAuthenticationSession(url: url, callbackURLScheme: scheme) { callback, error in
+                if let callback { cont.resume(returning: callback); return }
+                if let e = error as? ASWebAuthenticationSessionError, e.code == .canceledLogin { cont.resume(throwing: MusicError.cancelled); return }
+                cont.resume(throwing: MusicError.network(error?.localizedDescription ?? "sign in did not finish"))
+            }
+            s.presentationContextProvider = self
+            session = s
+            if !s.start() { cont.resume(throwing: MusicError.unsupported("opening the sign-in sheet for Spotify on this device")) }
+        }
+    }
+
+    nonisolated func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
+        MainActor.assumeIsolated {
+            UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first ?? ASPresentationAnchor()
+        }
+    }
+}
+#endif

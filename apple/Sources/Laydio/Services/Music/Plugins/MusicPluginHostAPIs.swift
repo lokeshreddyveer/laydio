@@ -137,36 +137,6 @@ final class PluginStorage: @unchecked Sendable {
 
 // MARK: - Keychain (secrets such as tokens)
 
-enum PluginKeychain {
-    static let service = MusicKeychain.service
-    private static func account(_ plugin: String, _ key: String) -> String { "plugin.\(plugin).\(key)" }
-    /// The keys a plugin stored, so uninstalling it can remove them all.
-    private static func indexAccount(_ plugin: String) -> String { "plugin.\(plugin).__keys" }
-    private static func keys(_ plugin: String) -> [String] {
-        MusicKeychain.shared.read(indexAccount(plugin)).flatMap { $0.data(using: .utf8) }.flatMap { try? JSONDecoder().decode([String].self, from: $0) } ?? []
-    }
-    private static func saveKeys(_ plugin: String, _ keys: [String]) {
-        let text = (try? JSONEncoder().encode(keys.sorted())).flatMap { String(data: $0, encoding: .utf8) }
-        MusicKeychain.shared.write(indexAccount(plugin), keys.isEmpty ? nil : text)
-    }
-    static func get(plugin: String, key: String) -> String? { MusicKeychain.shared.read(account(plugin, key)) }
-    @discardableResult static func set(plugin: String, key: String, value: String) -> Bool {
-        guard MusicKeychain.shared.write(account(plugin, key), value) else { return false }
-        var k = keys(plugin)
-        if !k.contains(key) { k.append(key); saveKeys(plugin, k) }
-        return true
-    }
-    static func remove(plugin: String, key: String) {
-        MusicKeychain.shared.remove(account(plugin, key))
-        saveKeys(plugin, keys(plugin).filter { $0 != key })
-    }
-    /// Removes every secret the plugin ever stored (used when it is uninstalled).
-    static func removeAll(plugin: String) {
-        for k in keys(plugin) { MusicKeychain.shared.remove(account(plugin, k)) }
-        MusicKeychain.shared.remove(indexAccount(plugin))
-    }
-}
-
 // MARK: - Host APIs
 
 /// Everything the JavaScript wrappers call into. Methods that can fail synchronously return a string starting with `errorMark`, which the wrapper turns into a JS exception.
@@ -351,5 +321,35 @@ final class PluginHostAPIs: @unchecked Sendable {
                 completion(.failure(PluginMessageError(message: e.errorDescription ?? "network problem")))
             } catch { completion(.failure(PluginMessageError(message: "network problem"))) }
         }
+    }
+}
+
+enum PluginKeychain {
+    static let service = MusicKeychain.service
+    private static func account(_ plugin: String, _ key: String) -> String { "plugin.\(plugin).\(key)" }
+    /// The keys a plugin stored, so uninstalling it can remove them all.
+    private static func indexAccount(_ plugin: String) -> String { "plugin.\(plugin).__keys" }
+    private static func keys(_ plugin: String) -> [String] {
+        MusicKeychain.shared.read(indexAccount(plugin)).flatMap { $0.data(using: .utf8) }.flatMap { try? JSONDecoder().decode([String].self, from: $0) } ?? []
+    }
+    private static func saveKeys(_ plugin: String, _ keys: [String]) {
+        let text = (try? JSONEncoder().encode(keys.sorted())).flatMap { String(data: $0, encoding: .utf8) }
+        MusicKeychain.shared.write(indexAccount(plugin), keys.isEmpty ? nil : text)
+    }
+    static func get(plugin: String, key: String) -> String? { MusicKeychain.shared.read(account(plugin, key)) }
+    @discardableResult static func set(plugin: String, key: String, value: String) -> Bool {
+        guard MusicKeychain.shared.write(account(plugin, key), value) else { return false }
+        var k = keys(plugin)
+        if !k.contains(key) { k.append(key); saveKeys(plugin, k) }
+        return true
+    }
+    static func remove(plugin: String, key: String) {
+        MusicKeychain.shared.remove(account(plugin, key))
+        saveKeys(plugin, keys(plugin).filter { $0 != key })
+    }
+    /// Removes every secret the plugin ever stored (used when it is uninstalled).
+    static func removeAll(plugin: String) {
+        for k in keys(plugin) { MusicKeychain.shared.remove(account(plugin, k)) }
+        MusicKeychain.shared.remove(indexAccount(plugin))
     }
 }

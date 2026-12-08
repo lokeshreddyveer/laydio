@@ -1,5 +1,9 @@
 import Foundation
+#if canImport(CryptoKit)
 import CryptoKit
+#else
+import Crypto
+#endif
 
 // The pure half of the local files source: what an indexed file looks like, how entries group into albums and artists, how a search ranks them,
 // and which files an incremental rescan must read again. Nothing here touches the disk or AVFoundation, so it is all unit tested.

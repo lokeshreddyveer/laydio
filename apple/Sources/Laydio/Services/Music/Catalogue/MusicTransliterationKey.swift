@@ -1,5 +1,7 @@
 import Foundation
+#if canImport(os)
 import os
+#endif
 
 /// Indian-language words have no standard Latin spelling: "Zinda" and "Jinda", "Guzarish" and "Gujarish", "Dakko" and "Daakko" are the same word.
 /// This folds the ambiguous letter sequences into ONE key so different spellings meet, and offers a few alternate spellings to ask a search box.

@@ -5,12 +5,6 @@ import SwiftUI
 
 // MARK: - rules
 
-struct MusicInfoRow: Equatable, Sendable, Identifiable {
-    var label: String
-    var value: String
-    var id: String { label }
-}
-
 enum MusicSongInfo {
     /// The rows of Song Information, in reading order. Anything the song does not carry is left out.
     static func rows(track t: MusicTrack, plays: Int, lastPlayed: Date?, local: LocalEntry?, providerName: String?, now: Date = Date()) -> [MusicInfoRow] {

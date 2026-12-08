@@ -1,5 +1,7 @@
 import Foundation
+#if canImport(os)
 import os
+#endif
 
 // The ordered audio chain. Added addons come first (in the person's order), then every other audio provider the registry has switched on; the YouTube
 // and Audius style providers take part exactly like addons. Members are asked together, not one after another, and the best answer wins by quality.

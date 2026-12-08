@@ -1,6 +1,12 @@
 import Foundation
+#if canImport(ImageIO)
+#if canImport(CoreGraphics)
 import CoreGraphics
+#endif
+#if canImport(ImageIO)
 import ImageIO
+#endif
+#endif
 
 // Colour taken from the cover art so the Music screens can follow the song that is playing. All the maths is pure (a small RGBA buffer in, numbers out)
 // so it is tested without images; decoding to the 32x32 buffer is the only part that touches ImageIO.
@@ -127,6 +133,7 @@ enum MusicAdaptiveColor {
                               sidebar: oklch(0.965, 0.022, hue), sidebarAccent: oklch(0.935, 0.035, hue), hue: hue)
     }
 
+#if canImport(ImageIO)
     // MARK: decoding
 
     /// Draws the image into a `side` x `side` RGBA buffer (premultiplied alpha undone).
@@ -162,6 +169,7 @@ enum MusicAdaptiveColor {
         guard let px = rgba(from: data), let c = dominant(rgba: px) else { return nil }
         return toAccent(c, dark: dark)
     }
+#endif
 }
 
 // MARK: - Cover wash

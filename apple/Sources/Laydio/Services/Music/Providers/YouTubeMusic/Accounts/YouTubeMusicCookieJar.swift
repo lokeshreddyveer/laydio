@@ -1,5 +1,9 @@
 import Foundation
+#if canImport(CryptoKit)
 import CryptoKit
+#else
+import Crypto
+#endif
 
 // The login credential is one `Cookie` header string. These helpers read it, merge the values Google rotates, export it from a web view's
 // cookie store, and derive the stable account key. Cookie values are never logged anywhere in this file.

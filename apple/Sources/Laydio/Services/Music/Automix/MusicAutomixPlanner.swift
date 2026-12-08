@@ -5,48 +5,6 @@ import Foundation
 // fade steps down to what the player already did before Automix existed. The outgoing song is never time-stretched (a song the listener is
 // hearing must keep its own pulse); only the incoming song, which has not been heard yet, may be nudged to match.
 
-enum MusicAutomixStyle: String, Codable, CaseIterable, Identifiable, Sendable {
-    /// Fades only, but placed at the real end of each song (after trailing silence). No tempo matching or filtering.
-    case fadeOnly
-    /// Beat-matched overlaps with a gentle hand-over of the low end.
-    case smooth
-    /// Beat-matched overlaps with a sharper, shorter low-end swap on a bar line.
-    case club
-
-    var id: String { rawValue }
-    var title: String {
-        switch self { case .fadeOnly: "Fade at the true end"; case .smooth: "Smooth"; case .club: "Club" }
-    }
-    var detail: String {
-        switch self {
-        case .fadeOnly: "A plain crossfade that starts when the music really ends, not when the file does."
-        case .smooth: "Matches the beat and blends the bass over several bars."
-        case .club: "Matches the beat and swaps the bass on a bar line."
-        }
-    }
-}
-
-struct MusicAutomixSettings: Codable, Equatable, Sendable {
-    var enabled = false
-    var style: MusicAutomixStyle = .smooth
-    /// 0...1: how long the overlaps run and how far the next song's tempo may be stretched.
-    var strength = 0.5
-
-    init() {}
-    init(enabled: Bool = false, style: MusicAutomixStyle = .smooth, strength: Double = 0.5) {
-        self.enabled = enabled; self.style = style; self.strength = min(1, max(0, strength))
-    }
-
-    private enum CodingKeys: String, CodingKey { case enabled, style, strength }
-    init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? false
-        style = (try? c.decodeIfPresent(MusicAutomixStyle.self, forKey: .style)) ?? .smooth
-        let s = try c.decodeIfPresent(Double.self, forKey: .strength) ?? 0.5
-        strength = s.isFinite ? min(1, max(0, s)) : 0.5
-    }
-}
-
 /// What the planner needs to know about a song beyond its audio.
 struct MusicTrackFacts: Equatable, Sendable {
     var title = ""

@@ -1,5 +1,9 @@
 import Foundation
+#if canImport(CryptoKit)
 import CryptoKit
+#else
+import Crypto
+#endif
 
 /// What a node of the music graph is (section 1.1 of the graph design). The raw values are stored in the database: never renumber.
 enum MusicEntityKind: UInt8, Codable, Sendable, CaseIterable, Hashable {

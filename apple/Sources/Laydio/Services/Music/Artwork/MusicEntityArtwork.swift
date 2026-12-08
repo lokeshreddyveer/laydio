@@ -1,5 +1,17 @@
 import Foundation
 
+extension MusicArtworkClass {
+    /// The slot (and so the size to request from the host) each existing artwork class draws in.
+    var slot: MusicArtworkSlot {
+        switch self {
+        case .trackThumb: .row
+        case .mini: .miniPlayer
+        case .tile, .artistPortrait, .playlistCover: .card
+        case .hero, .nowPlaying, .fullscreen: .nowPlaying
+        }
+    }
+}
+
 /// The one front door of "what picture belongs to this thing" for every Music screen. Main actor; the work happens in `MusicEntityArtworkResolver`
 /// (an actor) behind it. Nothing here runs until a cover asks, nothing waits on the playback path, and every picture is downloaded, sized and cached by
 /// Music's own `MusicArtworkService`, never by the app-wide artwork code.
@@ -66,16 +78,4 @@ final class MusicEntityArtwork {
 
     /// Privacy wipe (called from the Music wipe): every remembered answer, in memory and on disk.
     func clear() { resolver?.cache.clear(); reported.removeAll() }
-}
-
-extension MusicArtworkClass {
-    /// The slot (and so the size to request from the host) each existing artwork class draws in.
-    var slot: MusicArtworkSlot {
-        switch self {
-        case .trackThumb: .row
-        case .mini: .miniPlayer
-        case .tile, .artistPortrait, .playlistCover: .card
-        case .hero, .nowPlaying, .fullscreen: .nowPlaying
-        }
-    }
 }

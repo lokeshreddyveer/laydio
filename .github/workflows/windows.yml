@@ -3,12 +3,30 @@ name: Windows
 on:
   push:
     branches: [main]
-    paths: ["windows/**", ".github/workflows/windows.yml"]
+    paths: ["windows/**", "core/**", "apple/Sources/**", ".github/workflows/windows.yml"]
   pull_request:
-    paths: ["windows/**", ".github/workflows/windows.yml"]
+    paths: ["windows/**", "core/**", "apple/Sources/**", ".github/workflows/windows.yml"]
   workflow_dispatch:
 
 jobs:
+  engine:
+    name: Engine (x64)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
+        with:
+          swift-version: swift-6.4.3-release
+          swift-build: 6.4.3-RELEASE
+
+      - name: Link shared sources and fetch SQLite
+        shell: bash
+        run: bash core/Scripts/fetch-sqlite.sh && bash core/Scripts/sync.sh
+
+      - name: Build the engine
+        run: swift build -c release --package-path core
+
   build:
     name: Build (${{ matrix.rid }})
     runs-on: windows-latest

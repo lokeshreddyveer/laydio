@@ -14,36 +14,6 @@ import Translation
 
 enum MusicLyricsSubKind: String, Codable, Sendable { case translation, romanization }
 
-struct MusicLyricSubLine: Codable, Hashable, Sendable {
-    var text: String
-    /// The same for the line's background vocal, when it has one.
-    var background: String? = nil
-}
-
-/// A translation or a romanisation of one lyric: entry `i` belongs to line `i` of the lyric (nil when the line has nothing to show).
-struct MusicLyricsSubLines: Codable, Hashable, Sendable {
-    var kind: MusicLyricsSubKind
-    var target: String
-    var source: String
-    var lines: [MusicLyricSubLine?]
-
-    /// The text to draw under line `index`: nil when missing or when it only repeats the original (trimmed, case-insensitive).
-    func display(for index: Int, original: String) -> MusicLyricSubLine? {
-        guard lines.indices.contains(index), let l = lines[index] else { return nil }
-        let same = l.text.trimmingCharacters(in: .whitespaces).caseInsensitiveCompare(original.trimmingCharacters(in: .whitespaces)) == .orderedSame
-        if same, (l.background ?? "").isEmpty { return nil }
-        return same ? MusicLyricSubLine(text: "", background: l.background) : l
-    }
-
-    /// How far the translated text is sung when the original line is at `position`: the original's character progress projected on the
-    /// translated length, so holds and pauses carry over.
-    static func revealedChars(original line: MusicLyricLine, position: Int64, translatedLength: Int) -> Int {
-        let total = max(1, line.text.count)
-        let done = line.revealedChars(at: position)
-        return min(translatedLength, Int((Double(done) / Double(total) * Double(translatedLength)).rounded(.down)))
-    }
-}
-
 enum MusicLyricsTranslationState: Equatable, Sendable {
     case idle
     case loading
@@ -516,5 +486,29 @@ enum MusicAppleTranslation {
         if #available(macOS 15.0, iOS 18.0, *) { return true }
         #endif
         return false
+    }
+}
+
+/// A translation or a romanisation of one lyric: entry `i` belongs to line `i` of the lyric (nil when the line has nothing to show).
+struct MusicLyricsSubLines: Codable, Hashable, Sendable {
+    var kind: MusicLyricsSubKind
+    var target: String
+    var source: String
+    var lines: [MusicLyricSubLine?]
+
+    /// The text to draw under line `index`: nil when missing or when it only repeats the original (trimmed, case-insensitive).
+    func display(for index: Int, original: String) -> MusicLyricSubLine? {
+        guard lines.indices.contains(index), let l = lines[index] else { return nil }
+        let same = l.text.trimmingCharacters(in: .whitespaces).caseInsensitiveCompare(original.trimmingCharacters(in: .whitespaces)) == .orderedSame
+        if same, (l.background ?? "").isEmpty { return nil }
+        return same ? MusicLyricSubLine(text: "", background: l.background) : l
+    }
+
+    /// How far the translated text is sung when the original line is at `position`: the original's character progress projected on the
+    /// translated length, so holds and pauses carry over.
+    static func revealedChars(original line: MusicLyricLine, position: Int64, translatedLength: Int) -> Int {
+        let total = max(1, line.text.count)
+        let done = line.revealedChars(at: position)
+        return min(translatedLength, Int((Double(done) / Double(total) * Double(translatedLength)).rounded(.down)))
     }
 }

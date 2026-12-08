@@ -1,5 +1,9 @@
 import Foundation
+#if canImport(CryptoKit)
 import CryptoKit
+#else
+import Crypto
+#endif
 
 // Who is signed in, and which channels the Google account offers. Read from `account/account_menu` and `account/accounts_list`.
 // The delegated id (`dataSyncID`) comes only from a datasync token, else a page id token, else (for the selected row alone) the response's own

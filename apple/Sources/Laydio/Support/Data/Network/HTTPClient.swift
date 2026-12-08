@@ -26,7 +26,9 @@ final class HTTPClient: @unchecked Sendable {
     private static func makeSession(_ config: NetworkConfiguration, proxy: ProxyConfig?) -> URLSession {
         let c = URLSessionConfiguration.ephemeral
         c.timeoutIntervalForRequest = config.requestTimeout
+#if canImport(Darwin)
         c.waitsForConnectivity = false
+#endif
         c.httpMaximumConnectionsPerHost = 4
         if let dict = proxy?.connectionDictionary { c.connectionProxyDictionary = dict }
         return URLSession(configuration: c)

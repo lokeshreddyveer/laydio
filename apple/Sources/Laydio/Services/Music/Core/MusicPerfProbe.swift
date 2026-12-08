@@ -1,6 +1,8 @@
 import Foundation
 import Observation
+#if canImport(os)
 import os
+#endif
 #if canImport(CoreFoundation)
 import CoreFoundation
 #endif
@@ -123,14 +125,21 @@ final class MusicPerfProbe {
 
     private(set) var samples: [MusicPerfSample] = []
     @ObservationIgnored private let meter = MusicPerfMeter()
+#if canImport(Darwin)
     @ObservationIgnored private var observer: CFRunLoopObserver?
+#endif
     /// How many times an observer was really registered (a repeated `start()` must not add one).
     @ObservationIgnored private(set) var registrations = 0
 
+#if canImport(Darwin)
     var isRunning: Bool { observer != nil }
+#else
+    var isRunning: Bool { false }
+#endif
     /// Run-loop notifications seen since the probe started (a test waits on this instead of a delay).
     var passCount: Int { meter.passCount }
 
+#if canImport(Darwin)
     /// Starts watching the main run loop. Safe to call again.
     func start() {
         guard observer == nil else { return }
@@ -153,6 +162,10 @@ final class MusicPerfProbe {
         CFRunLoopObserverInvalidate(obs)
         meter.reset()
     }
+#else
+    func start() {}
+    func stop() {}
+#endif
 
     /// An action starts now (a page is asked for, play is pressed). It is finished the next time the main thread is idle.
     func mark(_ kind: MusicPerfBudget.Kind, _ label: String) { meter.mark(kind, label, now: CFAbsoluteTimeGetCurrent()) }

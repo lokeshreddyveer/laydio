@@ -1,5 +1,9 @@
 import Foundation
+#if canImport(CryptoKit)
 import CryptoKit
+#else
+import Crypto
+#endif
 
 /// The pure bookkeeping of a least-recently-used file cache. It knows sizes and times only, never the disk, so it can be tested directly.
 struct MusicLRUIndex: Equatable, Sendable {

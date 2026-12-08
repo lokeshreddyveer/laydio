@@ -1,4 +1,8 @@
+#if canImport(CryptoKit)
 import CryptoKit
+#else
+import Crypto
+#endif
 import Foundation
 
 /// A stretch of a video that people marked (start and end in seconds).
@@ -91,7 +95,9 @@ struct SponsorBlockClient: SponsorSegmentsFetching {
         config.requestCachePolicy = .reloadIgnoringLocalCacheData
         config.timeoutIntervalForRequest = 8
         config.timeoutIntervalForResource = 15
+#if canImport(Darwin)
         config.waitsForConnectivity = false
+#endif
         let session = URLSession(configuration: config, delegate: SameHostOnly(url.host ?? ""), delegateQueue: nil)
         defer { session.finishTasksAndInvalidate() }
         var request = URLRequest(url: url)

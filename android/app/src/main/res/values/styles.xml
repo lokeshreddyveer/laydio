@@ -1,0 +1,3 @@
+<resources>
+    <style name="Laydio" parent="android:Theme.Material.NoActionBar" />
+</resources>

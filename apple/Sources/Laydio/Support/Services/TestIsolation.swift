@@ -75,7 +75,9 @@ extension TestIsolation {
     /// one in the temporary root and cookies are not kept. Called once, first thing at launch.
     static func installProcessWideIsolation() {
         guard isIsolated else { return }
+#if canImport(Darwin)
         URLCache.shared = URLCache(memoryCapacity: 20_000_000, diskCapacity: 64_000_000, directory: root.appendingPathComponent("urlcache", isDirectory: true))
+#endif
         HTTPCookieStorage.shared.cookieAcceptPolicy = .never
     }
 }

@@ -16,14 +16,6 @@ final class MusicEnrichmentFlags: @unchecked Sendable {
     func update(consent: Bool, held: Bool) { lock.withLock { _consent = consent; _held = held } }
 }
 
-/// The resolver the film layer writes into once the metadata layer is installed (nil before, so the film page behaves exactly as it did).
-final class MusicFilmGraphLink: @unchecked Sendable {
-    static let shared = MusicFilmGraphLink()
-    private let lock = NSLock()
-    private var _resolver: MusicEntityResolver?
-    var resolver: MusicEntityResolver? { get { lock.withLock { _resolver } } set { lock.withLock { _resolver = newValue } } }
-}
-
 extension MusicEntityRuntime {
     /// Builds the metadata layer over the app's graph store and installs it as the entity store's enricher. Everything here is lazy and in the
     /// background: a page asks, a task runs behind it, and nothing on the playback path awaits any of it. A source that is off, offline, over its rate

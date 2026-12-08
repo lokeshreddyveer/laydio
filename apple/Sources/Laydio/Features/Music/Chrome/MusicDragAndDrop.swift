@@ -1,6 +1,10 @@
 import Foundation
+#if canImport(CoreGraphics)
 import CoreGraphics
+#endif
+#if canImport(UniformTypeIdentifiers)
 import UniformTypeIdentifiers
+#endif
 
 /// What Music lets the person drag, and how a list scrolls while something is being dragged near its edge.
 enum MusicDragKind: String, CaseIterable, Sendable {

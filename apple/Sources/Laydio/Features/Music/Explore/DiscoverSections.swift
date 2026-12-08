@@ -3,11 +3,6 @@ import SwiftUI
 // Discover's shared contracts (Section 1.1). Discover is a registry of sections: each has a stable id, a content type, one Show All destination and a rule for when it is available. The page, the customize list
 // and the saved order are all built from this one registry, so a later section is added by registering it, not by changing the page.
 
-/// What a shelf holds. Each kind is drawn with the app's own component for it (song rows, album and artist cards, chart and category cards).
-enum DiscoveryContentType: String, CaseIterable, Sendable {
-    case songs, albums, artists, playlists, charts, countries, languages, genres, moods, activities, eras, cultures, collections
-}
-
 /// The context a section's content belongs to. Discover is worldwide: it has no country and no language. A section whose destination needs a place or a language carries it in that destination, never in Discover.
 enum DiscoveryContext: String, Sendable { case worldwide }
 

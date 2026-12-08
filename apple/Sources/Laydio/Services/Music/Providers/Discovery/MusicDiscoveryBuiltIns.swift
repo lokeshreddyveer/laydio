@@ -1,5 +1,7 @@
 import Foundation
+#if canImport(os)
 import os
+#endif
 
 /// Read-only shelves for Home that need no account and no key: public charts and trending lists. Each one is a metadata provider that only
 /// answers `featured()` (and the detail calls its own items need). Items carry no audio; the normal resolver finds it when one is played.

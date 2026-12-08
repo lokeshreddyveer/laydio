@@ -1,33 +1,5 @@
 import SwiftUI
 
-/// Music layout grid: breakpoints, region widths, page margins and the content width cap. Pure functions of the available width, so the
-/// same numbers drive the shell, the pages and the tests.
-///
-/// Names (stable): `MusicLayoutClass` (`compact`, `medium`, `expanded`, `wide`), `MusicLayoutClass.resolve(width:)`,
-/// `MusicLayoutGrid.breakpointMedium/Expanded/Wide`, `.navWidth(for:expanded:)`, `.contextPanelWidth(for:)`, `.contextPanelInline(for:)`,
-/// `.pageMargin(for:)`, `.maxContentWidth`, `.contentWidth(available:)`, `.columns(for:)`.
-enum MusicLayoutClass: Int, CaseIterable, Comparable, Sendable {
-    /// Under 700 pt: one column, compact navigation, panels as overlay sheets.
-    case compact
-    /// 700 to under 1000 pt: compact navigation, panels as overlays.
-    case medium
-    /// 1000 to under 1400 pt: expanded navigation, panels as overlays.
-    case expanded
-    /// 1400 pt and up: expanded navigation and an inline context panel.
-    case wide
-
-    static func < (a: Self, b: Self) -> Bool { a.rawValue < b.rawValue }
-
-    /// The layout class for a window (or region) width. Non-finite or negative widths count as compact.
-    static func resolve(width: CGFloat) -> MusicLayoutClass {
-        guard width.isFinite else { return .compact }
-        if width >= MusicLayoutGrid.breakpointWide { return .wide }
-        if width >= MusicLayoutGrid.breakpointExpanded { return .expanded }
-        if width >= MusicLayoutGrid.breakpointMedium { return .medium }
-        return .compact
-    }
-}
-
 enum MusicLayoutGrid {
     static let breakpointMedium: CGFloat = 700
     static let breakpointExpanded: CGFloat = 1000
@@ -98,5 +70,33 @@ enum MusicLayoutGrid {
         case .expanded: 5
         case .wide: 6
         }
+    }
+}
+
+/// Music layout grid: breakpoints, region widths, page margins and the content width cap. Pure functions of the available width, so the
+/// same numbers drive the shell, the pages and the tests.
+///
+/// Names (stable): `MusicLayoutClass` (`compact`, `medium`, `expanded`, `wide`), `MusicLayoutClass.resolve(width:)`,
+/// `MusicLayoutGrid.breakpointMedium/Expanded/Wide`, `.navWidth(for:expanded:)`, `.contextPanelWidth(for:)`, `.contextPanelInline(for:)`,
+/// `.pageMargin(for:)`, `.maxContentWidth`, `.contentWidth(available:)`, `.columns(for:)`.
+enum MusicLayoutClass: Int, CaseIterable, Comparable, Sendable {
+    /// Under 700 pt: one column, compact navigation, panels as overlay sheets.
+    case compact
+    /// 700 to under 1000 pt: compact navigation, panels as overlays.
+    case medium
+    /// 1000 to under 1400 pt: expanded navigation, panels as overlays.
+    case expanded
+    /// 1400 pt and up: expanded navigation and an inline context panel.
+    case wide
+
+    static func < (a: Self, b: Self) -> Bool { a.rawValue < b.rawValue }
+
+    /// The layout class for a window (or region) width. Non-finite or negative widths count as compact.
+    static func resolve(width: CGFloat) -> MusicLayoutClass {
+        guard width.isFinite else { return .compact }
+        if width >= MusicLayoutGrid.breakpointWide { return .wide }
+        if width >= MusicLayoutGrid.breakpointExpanded { return .expanded }
+        if width >= MusicLayoutGrid.breakpointMedium { return .medium }
+        return .compact
     }
 }

@@ -1,5 +1,12 @@
+import Foundation
+#if canImport(SwiftUI)
 import SwiftUI
+#endif
+#if canImport(CryptoKit)
 import CryptoKit
+#else
+import Crypto
+#endif
 
 // Small pieces taken from larger Laydio files whose remaining code is IPTV-only. Each is copied unchanged from the file named in its comment.
 
@@ -34,12 +41,14 @@ enum PosterTint {
         return Double(h % 360)
     }
 
+#if canImport(SwiftUI)
     static func color(hue: Double, saturation: Double, lightness: Double) -> Color {
         // HSL → HSB
         let v = lightness + saturation * min(lightness, 1 - lightness)
         let s = v == 0 ? 0 : 2 * (1 - lightness / v)
         return Color(hue: hue / 360, saturation: s, brightness: v)
     }
+#endif
 }
 
 /// From Laydio `Data/Network/SourceHeaders.swift`: the rules the redirect policy uses to drop credential-bearing headers when a request leaves its host.

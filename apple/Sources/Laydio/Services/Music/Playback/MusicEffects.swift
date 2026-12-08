@@ -6,196 +6,7 @@ import AVFoundation
 
 // MARK: rooms
 
-/// The six reverb rooms. Each has its own synthesised response (see `MusicReverbIR`) and, as a fallback, the Apple factory preset of the same name.
-enum MusicReverbRoom: Int, CaseIterable, Codable, Sendable, Identifiable {
-    case smallRoom = 1, mediumRoom, largeRoom, mediumHall, largeHall, plate
-
-    var id: Int { rawValue }
-
-    var title: String {
-        switch self {
-        case .smallRoom: "Small room"; case .mediumRoom: "Medium room"; case .largeRoom: "Large room"
-        case .mediumHall: "Medium hall"; case .largeHall: "Large hall"; case .plate: "Plate"
-        }
-    }
-
-    /// How long the room rings by itself, in seconds. Choosing a room sets the decay to this.
-    var naturalDecay: Double {
-        switch self {
-        case .smallRoom: 0.4; case .mediumRoom: 0.7; case .largeRoom: 1.1
-        case .mediumHall: 1.8; case .largeHall: 3.2; case .plate: 1.8
-        }
-    }
-
-    var factoryPreset: AVAudioUnitReverbPreset {
-        switch self {
-        case .smallRoom: .smallRoom; case .mediumRoom: .mediumRoom; case .largeRoom: .largeRoom
-        case .mediumHall: .mediumHall; case .largeHall: .largeHall; case .plate: .plate
-        }
-    }
-}
-
 // MARK: settings
-
-enum MusicEffectError: Error, Equatable, LocalizedError, Sendable {
-    case invalidValues
-    case timePitchUnavailable
-    case reverbUnavailable(String)
-    case engineFailed(String)
-    case tempoLockedInRoom
-
-    var errorDescription: String? {
-        switch self {
-        case .tempoLockedInRoom: MusicEffectRoomRules.tempoLockedMessage
-        case .invalidValues: "Invalid playback effect values"
-        case .timePitchUnavailable: "Tempo and pitch adjustment aren't available in this build"
-        case .reverbUnavailable(let why): "Reverb isn't available: \(why)"
-        case .engineFailed(let why): "The audio effects could not start: \(why)"
-        }
-    }
-}
-
-struct MusicReverbSettings: Codable, Equatable, Sendable {
-    var enabled = false
-    /// Room number 1...6.
-    var preset = 3
-    /// Level of the untouched signal, 0...100.
-    var dry = 100.0
-    /// Level of the reverberant signal ("Amount"), 0...100.
-    var wet = 25.0
-    /// Nominal decay in seconds, 0.1...10.
-    var decay = 1.1
-    /// Delay of the wet path only, 0...200 ms.
-    var preDelay = 0.0
-    /// High cut on the wet path, 500...20000 Hz.
-    var damping = 8000.0
-    /// Level of the first 80 ms relative to the tail, 0...100 percent.
-    var reflections = 100.0
-
-    static let dryRange = 0.0...100.0
-    static let wetRange = 0.0...100.0
-    static let decayRange = 0.1...10.0
-    static let preDelayRange = 0.0...200.0
-    static let dampingRange = 500.0...20_000.0
-    static let reflectionsRange = 0.0...100.0
-
-    init() {}
-
-    init(enabled: Bool = false, preset: Int = 3, dry: Double = 100, wet: Double = 25, decay: Double = 1.1,
-         preDelay: Double = 0, damping: Double = 8000, reflections: Double = 100) {
-        self.enabled = enabled; self.preset = preset; self.dry = dry; self.wet = wet
-        self.decay = decay; self.preDelay = preDelay; self.damping = damping; self.reflections = reflections
-    }
-
-    private enum CodingKeys: String, CodingKey { case enabled, preset, dry, wet, decay, preDelay, damping, reflections }
-
-    init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        let d = MusicReverbSettings()
-        enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? d.enabled
-        preset = try c.decodeIfPresent(Int.self, forKey: .preset) ?? d.preset
-        dry = try c.decodeIfPresent(Double.self, forKey: .dry) ?? d.dry
-        wet = try c.decodeIfPresent(Double.self, forKey: .wet) ?? d.wet
-        decay = try c.decodeIfPresent(Double.self, forKey: .decay) ?? d.decay
-        preDelay = try c.decodeIfPresent(Double.self, forKey: .preDelay) ?? d.preDelay
-        damping = try c.decodeIfPresent(Double.self, forKey: .damping) ?? d.damping
-        reflections = try c.decodeIfPresent(Double.self, forKey: .reflections) ?? d.reflections
-    }
-
-    var room: MusicReverbRoom { MusicReverbRoom(rawValue: preset) ?? .largeRoom }
-
-    /// The reverb is heard only when it is on and the wet level is above zero.
-    var isAudible: Bool { enabled && wet > 0 }
-
-    var isValid: Bool {
-        MusicReverbRoom(rawValue: preset) != nil
-            && Self.dryRange.contains(dry) && Self.wetRange.contains(wet) && Self.decayRange.contains(decay)
-            && Self.preDelayRange.contains(preDelay) && Self.dampingRange.contains(damping) && Self.reflectionsRange.contains(reflections)
-    }
-
-    /// Integer fields must be whole numbers when a preset is read from disk.
-    var integersAreWhole: Bool {
-        [Double(preset), dry, wet, preDelay, damping, reflections].allSatisfy { $0.rounded() == $0 }
-    }
-}
-
-struct MusicEffectSettings: Codable, Equatable, Sendable {
-    /// Tempo (speed) 0.5...2 on a 0.05 grid in the UI.
-    var speed = 1.0
-    /// Pitch in semitones, -12...12, independent of tempo.
-    var semitones = 0
-    var reverb = MusicReverbSettings()
-
-    static let speedRange = 0.5...2.0
-    static let semitoneRange = -12...12
-    static let speedStep = 0.05
-    static let original = MusicEffectSettings()
-    /// The speed steps offered for podcast episodes, sharing the same session tempo.
-    static let podcastSpeeds: [Double] = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2]
-
-    init() {}
-
-    init(speed: Double = 1, semitones: Int = 0, reverb: MusicReverbSettings = MusicReverbSettings()) {
-        self.speed = speed; self.semitones = semitones; self.reverb = reverb
-    }
-
-    private enum CodingKeys: String, CodingKey { case speed, semitones, reverb }
-
-    init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        speed = try c.decodeIfPresent(Double.self, forKey: .speed) ?? 1
-        semitones = try c.decodeIfPresent(Int.self, forKey: .semitones) ?? 0
-        reverb = try c.decodeIfPresent(MusicReverbSettings.self, forKey: .reverb) ?? MusicReverbSettings()
-    }
-
-    /// Rejects the whole set when any value is outside its range, NaN or infinite.
-    func validate() throws {
-        guard speed.isFinite, Self.speedRange.contains(speed), Self.semitoneRange.contains(semitones) else { throw MusicEffectError.invalidValues }
-        let r = reverb
-        guard [r.dry, r.wet, r.decay, r.preDelay, r.damping, r.reflections].allSatisfy(\.isFinite), r.isValid else { throw MusicEffectError.invalidValues }
-    }
-
-    var isValid: Bool { (try? validate()) != nil }
-    var isOriginal: Bool { self == .original }
-
-    /// True whenever something is set, so the effects button can stay lit and a forgotten setting is noticeable.
-    var isActive: Bool { speed != 1 || semitones != 0 || reverb.enabled }
-
-    /// 2^(n/12).
-    var pitchFactor: Double { pow(2, Double(semitones) / 12) }
-
-    /// Pitch and reverb need the audio-engine path; tempo alone stays on the plain player.
-    var needsEngine: Bool { semitones != 0 || reverb.isAudible }
-
-    /// Whether two settings sound the same. Reverb details are ignored while reverb is off or silent.
-    func sameSound(as o: MusicEffectSettings) -> Bool {
-        guard speed == o.speed, semitones == o.semitones else { return false }
-        if !reverb.enabled && !o.reverb.enabled { return true }
-        return reverb == o.reverb
-    }
-
-    /// Picking a room turns reverb on and resets the decay to that room's own length; every other reverb value stays.
-    mutating func chooseRoom(_ room: MusicReverbRoom) {
-        reverb.enabled = true
-        reverb.preset = room.rawValue
-        reverb.decay = room.naturalDecay
-    }
-
-    /// The same settings with tempo forced to normal (a listening room refuses tempo changes).
-    func inRoom() -> MusicEffectSettings { var s = self; s.speed = 1; return s }
-
-    /// "1.20x" or "Normal".
-    static func speedLabel(_ s: Double) -> String { abs(s - 1) < 0.001 ? "Normal" : String(format: "%.2fx", s) }
-
-    /// "+3", "-3" or "0".
-    static func pitchLabel(_ n: Int) -> String { n > 0 ? "+\(n)" : "\(n)" }
-
-    /// Snaps a tempo to the 0.05 grid inside 0.5...2.
-    static func snappedSpeed(_ v: Double) -> Double {
-        guard v.isFinite else { return 1 }
-        return min(2, max(0.5, (v / speedStep).rounded() * speedStep))
-    }
-}
 
 // MARK: signal path
 
@@ -225,11 +36,6 @@ enum MusicEffectsChain {
         }
         return out
     }
-}
-
-/// The settings that outlive a track: tempo, pitch and reverb are global to the player and last for the session only.
-enum MusicEffectRoomRules {
-    static let tempoLockedMessage = "Tempo cannot be changed during shared listening"
 }
 
 // MARK: the audio graph
@@ -520,6 +326,15 @@ private final class PCMFeeder: @unchecked Sendable {
             tail.frameLength = 64
             let t = token, done = onDrained
             node.scheduleBuffer(tail, completionCallbackType: .dataPlayedBack) { _ in done?(t) }
+        }
+    }
+}
+
+extension MusicReverbRoom {
+    var factoryPreset: AVAudioUnitReverbPreset {
+        switch self {
+        case .smallRoom: .smallRoom; case .mediumRoom: .mediumRoom; case .largeRoom: .largeRoom
+        case .mediumHall: .mediumHall; case .largeHall: .largeHall; case .plate: .plate
         }
     }
 }

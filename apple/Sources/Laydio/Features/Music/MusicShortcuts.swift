@@ -218,35 +218,6 @@ final class MusicKeyboardMonitor {
 
 // MARK: global hotkeys (parsing and rules; the registration is macOS only)
 
-enum MusicGlobalHotkeyAction: String, CaseIterable, Identifiable, Sendable {
-    case playPause = "play_pause", nextTrack = "next_track", prevTrack = "prev_track", volumeUp = "volume_up", volumeDown = "volume_down"
-    case seekForward = "seek_forward", seekBackward = "seek_backward", showApp = "show_app", muteToggle = "mute_toggle"
-    case toggleShuffle = "toggle_shuffle", toggleRepeat = "toggle_repeat"
-
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .playPause: "Play / Pause"; case .nextTrack: "Next track"; case .prevTrack: "Previous track"
-        case .volumeUp: "Volume up"; case .volumeDown: "Volume down"; case .seekForward: "Skip forward 10 seconds"
-        case .seekBackward: "Skip back 10 seconds"; case .showApp: "Show the app"; case .muteToggle: "Mute"
-        case .toggleShuffle: "Toggle shuffle"; case .toggleRepeat: "Cycle repeat"
-        }
-    }
-
-    /// Mute, shuffle and repeat start unbound: a Ctrl+Alt+letter default would steal characters from every app on some keyboards.
-    var defaultBinding: String {
-        switch self {
-        case .playPause: "Ctrl+Alt+Space"; case .nextTrack: "Ctrl+Alt+Right"; case .prevTrack: "Ctrl+Alt+Left"
-        case .volumeUp: "Ctrl+Alt+Up"; case .volumeDown: "Ctrl+Alt+Down"; case .seekForward: "Ctrl+Alt+PageUp"
-        case .seekBackward: "Ctrl+Alt+PageDown"; case .showApp: "Ctrl+Alt+Home"
-        case .muteToggle, .toggleShuffle, .toggleRepeat: ""
-        }
-    }
-
-    static var defaultBindings: [String: String] { Dictionary(uniqueKeysWithValues: allCases.map { ($0.rawValue, $0.defaultBinding) }) }
-}
-
 /// A parsed binding such as "Ctrl+Alt+Space": the macOS virtual key code and the modifier flags.
 struct MusicHotkeyBinding: Equatable, Sendable {
     var keyCode: UInt32
@@ -438,4 +409,33 @@ extension MusicHub {
         case .toggleRepeat: if !room.controlsLocked { player.repeatMode = MusicQueueLogic.nextRepeat(player.repeatMode) }
         }
     }
+}
+
+enum MusicGlobalHotkeyAction: String, CaseIterable, Identifiable, Sendable {
+    case playPause = "play_pause", nextTrack = "next_track", prevTrack = "prev_track", volumeUp = "volume_up", volumeDown = "volume_down"
+    case seekForward = "seek_forward", seekBackward = "seek_backward", showApp = "show_app", muteToggle = "mute_toggle"
+    case toggleShuffle = "toggle_shuffle", toggleRepeat = "toggle_repeat"
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .playPause: "Play / Pause"; case .nextTrack: "Next track"; case .prevTrack: "Previous track"
+        case .volumeUp: "Volume up"; case .volumeDown: "Volume down"; case .seekForward: "Skip forward 10 seconds"
+        case .seekBackward: "Skip back 10 seconds"; case .showApp: "Show the app"; case .muteToggle: "Mute"
+        case .toggleShuffle: "Toggle shuffle"; case .toggleRepeat: "Cycle repeat"
+        }
+    }
+
+    /// Mute, shuffle and repeat start unbound: a Ctrl+Alt+letter default would steal characters from every app on some keyboards.
+    var defaultBinding: String {
+        switch self {
+        case .playPause: "Ctrl+Alt+Space"; case .nextTrack: "Ctrl+Alt+Right"; case .prevTrack: "Ctrl+Alt+Left"
+        case .volumeUp: "Ctrl+Alt+Up"; case .volumeDown: "Ctrl+Alt+Down"; case .seekForward: "Ctrl+Alt+PageUp"
+        case .seekBackward: "Ctrl+Alt+PageDown"; case .showApp: "Ctrl+Alt+Home"
+        case .muteToggle, .toggleShuffle, .toggleRepeat: ""
+        }
+    }
+
+    static var defaultBindings: [String: String] { Dictionary(uniqueKeysWithValues: allCases.map { ($0.rawValue, $0.defaultBinding) }) }
 }

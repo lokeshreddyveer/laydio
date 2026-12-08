@@ -27,6 +27,7 @@ enum MusicRetryPolicy {
     }
 }
 
+#if canImport(Darwin)
 enum MusicStorageLevel: Int, Comparable, Sendable {
     case fine, low, critical
     static func < (a: Self, b: Self) -> Bool { a.rawValue < b.rawValue }
@@ -71,6 +72,7 @@ final class MusicStorageGuard {
         }
     }
 }
+#endif
 
 #if os(macOS)
 /// Tells the player when the output it was using disappears (Bluetooth or USB headphones switched off or unplugged), so it can pause instead of

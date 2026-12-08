@@ -1,114 +1,58 @@
 import Foundation
 
-/// How far back "new" reaches. A window is real only where a source dates its releases to the day: JioSaavn (the Indian languages) and ListenBrainz (every language, by the writing system of its titles).
-/// A release dated to the month or the year only is never claimed for a window it might not belong to.
-enum MusicNewWindow: String, CaseIterable, Sendable, Hashable {
-    case week, month, quarter, year
 
-    var days: Int { switch self { case .week: 7; case .month: 30; case .quarter: 90; case .year: 365 } }
-    var title: String {
-        switch self {
-        case .week: Localized.string("This week")
-        case .month: Localized.string("This month")
-        case .quarter: Localized.string("3 months")
-        case .year: Localized.string("This year")
+/// One shared copy of ListenBrainz's fresh releases per number of days, kept for a quarter of an hour, with callers that ask while it is being fetched joining the same fetch.
+actor ListenBrainzFeedCache {
+    static let shared = ListenBrainzFeedCache()
+    static let lifetime: TimeInterval = 15 * 60
+    private var kept: [Int: (at: Date, rows: [MusicFreshReleases.Release])] = [:]
+    private var running: [Int: Task<[MusicFreshReleases.Release], Error>] = [:]
+
+    func releases(days: Int, now: Date = Date(), fetch: @escaping @Sendable () async throws -> [MusicFreshReleases.Release]) async throws -> [MusicFreshReleases.Release] {
+        if let k = kept[days], now.timeIntervalSince(k.at) < Self.lifetime { return k.rows }
+        if let t = running[days] { return try await t.value }
+        let t = Task { try await fetch() }
+        running[days] = t
+        defer { running[days] = nil }
+        let rows = try await t.value
+        if !rows.isEmpty { kept[days] = (now, rows) }
+        return rows
+    }
+
+    private var keptCharts: [String: (at: Date, rows: [MusicFreshReleases.Release])] = [:]
+    private var runningCharts: [String: Task<[MusicFreshReleases.Release], Error>] = [:]
+
+    /// The same, for one country's chart.
+    func chart(country: String, now: Date = Date(), fetch: @escaping @Sendable () async throws -> [MusicFreshReleases.Release]) async throws -> [MusicFreshReleases.Release] {
+        if let k = keptCharts[country], now.timeIntervalSince(k.at) < Self.lifetime { return k.rows }
+        if let t = runningCharts[country] { return try await t.value }
+        let t = Task { try await fetch() }
+        runningCharts[country] = t
+        defer { runningCharts[country] = nil }
+        let rows = try await t.value
+        if !rows.isEmpty { keptCharts[country] = (now, rows) }
+        return rows
+    }
+
+    private var keptRows: [String: (at: Date, rows: [MusicFreshReleases.SpotifySongRow])] = [:]
+    private var runningRows: [String: Task<[MusicFreshReleases.SpotifySongRow], Error>] = [:]
+
+    /// The same for lists of Spotify songs (a playlist's rows, or one song's date), under a key of their own.
+    func rows(key: String, now: Date = Date(), fetch: @escaping @Sendable () async throws -> [MusicFreshReleases.SpotifySongRow]) async throws -> [MusicFreshReleases.SpotifySongRow] {
+        if let k = keptRows[key], now.timeIntervalSince(k.at) < Self.lifetime { return k.rows }
+        if let t = runningRows[key] { return try await t.value }
+        let t = Task { try await fetch() }
+        runningRows[key] = t
+        defer { runningRows[key] = nil }
+        let rows = try await t.value
+        if !rows.isEmpty {
+            keptRows[key] = (now, rows)
+            if keptRows.count > 1_500, let oldest = keptRows.min(by: { $0.value.at < $1.value.at })?.key { keptRows[oldest] = nil }
         }
-    }
-}
-
-enum MusicReleaseDate {
-    /// How exactly a release is dated.
-    enum Precision: Int, Comparable, Sendable { case year = 0, month, day
-        static func < (a: Self, b: Self) -> Bool { a.rawValue < b.rawValue }
-    }
-    struct Parsed: Equatable, Sendable { var start: Date; var end: Date; var precision: Precision }
-
-    /// All dates are read and compared in UTC, so the same release is in the same window wherever the person is.
-    static let calendar: Calendar = { var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: "UTC")!; return c }()
-
-    /// "2026-11-19", "2026-11", "2026", or a full timestamp ("2026-11-19T10:00:00Z"). Anything else, or a date that does not exist, is nil.
-    static func parse(_ raw: String?) -> Parsed? {
-        guard let t = raw?.trimmingCharacters(in: .whitespacesAndNewlines), t.count >= 4, t.count <= 40 else { return nil }
-        let parts = t.prefix(10).split(separator: "-", omittingEmptySubsequences: false).map(String.init)
-        guard let y = Int(parts[0]), parts[0].count == 4, (1900...2200).contains(y) else { return nil }
-        func make(_ y: Int, _ m: Int, _ d: Int) -> Date? {
-            var c = DateComponents(); c.year = y; c.month = m; c.day = d
-            guard let date = calendar.date(from: c), calendar.component(.month, from: date) == m else { return nil }          // 2026-02-31 is not a date
-            return date
-        }
-        if parts.count == 1 || (parts.count == 2 && parts[1].isEmpty) {
-            guard let s = make(y, 1, 1), let e = make(y, 12, 31) else { return nil }
-            return Parsed(start: s, end: e, precision: .year)
-        }
-        guard let m = Int(parts[1]), (1...12).contains(m) else { return nil }
-        if parts.count == 2 {
-            guard let s = make(y, m, 1), let e = calendar.date(byAdding: DateComponents(month: 1, day: -1), to: s) else { return nil }
-            return Parsed(start: s, end: e, precision: .month)
-        }
-        guard parts.count == 3, let d = Int(parts[2]), (1...31).contains(d), let date = make(y, m, d) else { return nil }
-        return Parsed(start: date, end: date, precision: .day)
+        return rows
     }
 
-    /// Whether a release belongs in a window. A day is judged exactly (a release dated tomorrow still counts: time zones). A month counts only when all of it lies after the window began, so a release dated
-    /// "2026-11" is never shown under "This week" (its first day is older than a week) but is under "This month" once the month began less than 30 days ago. A year counts under "This year" only, and only for the current calendar year.
-    /// Whether a date a feed gives should replace the one a release already has: it must read as a date and be at least as exact (a day is not replaced by a year).
-    static func isAsExact(_ new: String?, as old: String?) -> Bool {
-        guard let n = parse(new) else { return false }
-        guard let o = parse(old) else { return true }
-        return n.precision >= o.precision
-    }
-
-    static func isWithin(_ raw: String?, _ w: MusicNewWindow, now: Date = Date()) -> Bool {
-        guard let p = parse(raw) else { return false }
-        let from = now.addingTimeInterval(-Double(w.days) * 86_400), until = now.addingTimeInterval(86_400)
-        switch p.precision {
-        case .day: return p.start >= calendar.startOfDay(for: from) && p.start <= until
-        case .month: return p.start >= calendar.startOfDay(for: from) && p.start <= until          // the whole month lies after the window began (the current month counts: it cannot be dated later than today)
-        case .year: return w == .year && calendar.component(.year, from: p.start) == calendar.component(.year, from: now)
-        }
-    }
-
-    /// Newest first by the earliest moment the date can mean ("2026" is read as 1 January, so a release dated to the day this year ranks above it); at the same moment the more exactly dated one first. Undated releases sort last.
-    static func sortKey(_ raw: String?) -> (Double, Int) {
-        guard let p = parse(raw) else { return (-.infinity, 0) }
-        return (p.start.timeIntervalSince1970, p.precision.rawValue)
-    }
-}
-
-/// The releases a language's page offers under "New releases": every source's albums in one list, each once, newest first, and the window that shows them.
-enum MusicFreshPool {
-    private static func key(_ a: MusicAlbum) -> String {
-        let title = MusicText.normalize(MusicCandidateRules.cleanTitle(a.title))
-        return title + "|" + MusicText.normalize(a.artists.first?.name ?? "")
-    }
-
-    /// Lists merged by title and first artist: the copy with the more exact date is kept, and the result is newest first.
-    static func merge(_ lists: [[MusicAlbum]]) -> [MusicAlbum] {
-        var byKey: [String: MusicAlbum] = [:]
-        var order: [String] = []
-        for a in lists.joined() where !a.title.isEmpty {
-            let k = key(a)
-            if let have = byKey[k] {
-                let better = (MusicReleaseDate.parse(a.releaseDate)?.precision ?? .year) > (MusicReleaseDate.parse(have.releaseDate)?.precision ?? .year) && MusicReleaseDate.parse(a.releaseDate) != nil
-                if better { byKey[k] = a }
-            } else { byKey[k] = a; order.append(k) }
-        }
-        return order.compactMap { byKey[$0] }.sorted { x, y in
-            let a = MusicReleaseDate.sortKey(x.releaseDate), b = MusicReleaseDate.sortKey(y.releaseDate)
-            if a.0 != b.0 { return a.0 > b.0 }
-            if a.1 != b.1 { return a.1 > b.1 }
-            return x.title.localizedCaseInsensitiveCompare(y.title) == .orderedAscending          // a fixed order for ties, so two loads read the same
-        }
-    }
-
-    static func releases(_ pool: [MusicAlbum], in w: MusicNewWindow, now: Date = Date()) -> [MusicAlbum] {
-        pool.filter { MusicReleaseDate.isWithin($0.releaseDate, w, now: now) }
-    }
-
-    /// The narrowest window that holds at least `minimum` releases (a week with two releases is not worth opening on), else the widest one.
-    static func defaultWindow(_ pool: [MusicAlbum], now: Date = Date(), minimum: Int = 3) -> MusicNewWindow {
-        MusicNewWindow.allCases.first { releases(pool, in: $0, now: now).count >= minimum } ?? .year
-    }
+    func forget() { kept = [:]; keptCharts = [:]; keptRows = [:] }
 }
 
 /// The sources that date their releases. Each answers on its own; one failing never costs the others.
@@ -299,59 +243,4 @@ struct MusicFreshReleases: Sendable {
             return Release(title: t, artist: a, date: String(d.prefix(10)), source: "listenbrainz")
         }
     }
-}
-
-
-/// One shared copy of ListenBrainz's fresh releases per number of days, kept for a quarter of an hour, with callers that ask while it is being fetched joining the same fetch.
-actor ListenBrainzFeedCache {
-    static let shared = ListenBrainzFeedCache()
-    static let lifetime: TimeInterval = 15 * 60
-    private var kept: [Int: (at: Date, rows: [MusicFreshReleases.Release])] = [:]
-    private var running: [Int: Task<[MusicFreshReleases.Release], Error>] = [:]
-
-    func releases(days: Int, now: Date = Date(), fetch: @escaping @Sendable () async throws -> [MusicFreshReleases.Release]) async throws -> [MusicFreshReleases.Release] {
-        if let k = kept[days], now.timeIntervalSince(k.at) < Self.lifetime { return k.rows }
-        if let t = running[days] { return try await t.value }
-        let t = Task { try await fetch() }
-        running[days] = t
-        defer { running[days] = nil }
-        let rows = try await t.value
-        if !rows.isEmpty { kept[days] = (now, rows) }
-        return rows
-    }
-
-    private var keptCharts: [String: (at: Date, rows: [MusicFreshReleases.Release])] = [:]
-    private var runningCharts: [String: Task<[MusicFreshReleases.Release], Error>] = [:]
-
-    /// The same, for one country's chart.
-    func chart(country: String, now: Date = Date(), fetch: @escaping @Sendable () async throws -> [MusicFreshReleases.Release]) async throws -> [MusicFreshReleases.Release] {
-        if let k = keptCharts[country], now.timeIntervalSince(k.at) < Self.lifetime { return k.rows }
-        if let t = runningCharts[country] { return try await t.value }
-        let t = Task { try await fetch() }
-        runningCharts[country] = t
-        defer { runningCharts[country] = nil }
-        let rows = try await t.value
-        if !rows.isEmpty { keptCharts[country] = (now, rows) }
-        return rows
-    }
-
-    private var keptRows: [String: (at: Date, rows: [MusicFreshReleases.SpotifySongRow])] = [:]
-    private var runningRows: [String: Task<[MusicFreshReleases.SpotifySongRow], Error>] = [:]
-
-    /// The same for lists of Spotify songs (a playlist's rows, or one song's date), under a key of their own.
-    func rows(key: String, now: Date = Date(), fetch: @escaping @Sendable () async throws -> [MusicFreshReleases.SpotifySongRow]) async throws -> [MusicFreshReleases.SpotifySongRow] {
-        if let k = keptRows[key], now.timeIntervalSince(k.at) < Self.lifetime { return k.rows }
-        if let t = runningRows[key] { return try await t.value }
-        let t = Task { try await fetch() }
-        runningRows[key] = t
-        defer { runningRows[key] = nil }
-        let rows = try await t.value
-        if !rows.isEmpty {
-            keptRows[key] = (now, rows)
-            if keptRows.count > 1_500, let oldest = keptRows.min(by: { $0.value.at < $1.value.at })?.key { keptRows[oldest] = nil }
-        }
-        return rows
-    }
-
-    func forget() { kept = [:]; keptCharts = [:]; keptRows = [:] }
 }

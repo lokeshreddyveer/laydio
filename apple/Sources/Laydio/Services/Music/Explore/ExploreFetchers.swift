@@ -110,6 +110,7 @@ struct ExploreLiveFetcher: ExploreFetching {
     // MARK: Spotify (public embed pages)
 
     private func spotify(_ plan: ExploreSourcePlan) async throws -> [MusicBrowseItem] {
+#if canImport(Darwin)
         let ids: [String]
         switch plan.languageMode {
         case .collection(let raw):
@@ -128,6 +129,9 @@ struct ExploreLiveFetcher: ExploreFetching {
             out += e.trackModels.map { .track($0) }
         }
         return out
+#else
+        throw MusicError.notFound   // the Spotify reader is Apple-only for now
+#endif
     }
 
     // MARK: JioSaavn (its own list for a language)

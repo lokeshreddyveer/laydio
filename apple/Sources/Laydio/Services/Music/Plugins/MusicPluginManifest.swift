@@ -1,5 +1,7 @@
 import Foundation
+#if canImport(Compression)
 import Compression
+#endif
 
 // The plugin package format: `plugin.json` + one script. This file holds the manifest model, every validation rule, and the readers that turn
 // a folder, a `.sbplugin` zip or a JSON bundle into a checked `MusicPluginBundle`. Nothing here runs plugin code or touches the network.
@@ -293,6 +295,7 @@ enum MusicPluginZip {
         case 0:
             guard comp.count == e.size else { throw bad }
             out = comp
+#if canImport(Compression)
         case 8:
             out = [UInt8](repeating: 0, count: e.size)
             if e.size > 0 {
@@ -305,6 +308,7 @@ enum MusicPluginZip {
                 }
                 guard n == e.size else { throw bad }
             }
+#endif
         default: throw MusicError.plugin("unsupported compression in the archive")
         }
         guard crc32(out) == e.crc else { throw MusicError.plugin("the plugin archive failed its integrity check") }

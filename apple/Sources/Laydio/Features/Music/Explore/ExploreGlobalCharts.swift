@@ -11,23 +11,6 @@ import Observation
 //  - "New chart entries", "Rising", "Biggest climbers/fallers": views of the top chart that exist only when the chart has been read in consecutive periods (nothing here is invented).
 //  - "Most streamed" is not a separate shelf: no source here publishes a stream count, and the top chart is not relabelled to look like one.
 
-enum ExploreGlobalSection: String, CaseIterable, Sendable {
-    case overview, songs, albums, artists, playlists
-
-    var type: ExploreChartType? {
-        switch self { case .overview: nil; case .songs: .songs; case .albums: .albums; case .artists: .artists; case .playlists: .playlists }
-    }
-    var title: String {
-        switch self {
-        case .overview: Localized.string("Overview")
-        case .songs: Localized.string("Songs")
-        case .albums: Localized.string("Albums")
-        case .artists: Localized.string("Artists")
-        case .playlists: Localized.string("Playlists")
-        }
-    }
-}
-
 /// One shelf of the Global pages, as data: what chart it reads and how it shows it. Pure, so the same plan is used by the page and by the tests.
 struct ExploreGlobalShelf: Identifiable, Hashable, Sendable {
     enum Kind: String, Sendable { case top, mostListened, trending, newEntries, rising, climbers, fallers }

@@ -56,15 +56,6 @@ enum ExploreLanguageSupport: Sendable, Equatable {
     case checkedFromCharts
 }
 
-/// One chart a person can open: a place and the source that gives its songs.
-struct ExploreFeaturedChart: Identifiable, Hashable, Sendable {
-    var id: String
-    var title: String
-    var source: String
-    var region: String
-    var provider: String
-}
-
 /// A page inside Explore, above the tab it was opened from. Back returns to that tab as it was left.
 /// What kind of chart the Charts screen is showing. Each has its own context and none inherits another's: a global chart has no country or language, a country's chart has no language, a language's chart
 /// has no country, a genre's chart has neither.
@@ -96,8 +87,6 @@ enum ExploreRoute: Hashable {
     /// One collection's page, by its stable id.
     case collection(String)
 }
-
-typealias ExploreReleaseLoader = @Sendable ([MusicLanguage], String) async throws -> ExploreReleaseList
 
 final class ExploreLearnedBox: @unchecked Sendable {
     private let lock = NSLock()

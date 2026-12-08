@@ -1,5 +1,7 @@
 import Foundation
+#if canImport(Network)
 import Network
+#endif
 
 /// Which network addresses count as private, in one place: host names (an addon address, a cover address), raw bytes (a device on the local
 /// network) and Network framework endpoints (the loopback proxy's own client).
@@ -62,6 +64,7 @@ enum MusicNetworkPolicy {
         return false
     }
 
+#if canImport(Network)
     /// The remote end of a connection is on a private network.
     static func isPrivate(_ endpoint: NWEndpoint?) -> Bool {
         guard case .hostPort(let host, _)? = endpoint else { return false }
@@ -81,4 +84,5 @@ enum MusicNetworkPolicy {
         default: return false
         }
     }
+#endif
 }

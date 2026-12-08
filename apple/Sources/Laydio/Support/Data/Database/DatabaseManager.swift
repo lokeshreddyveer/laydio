@@ -1,5 +1,7 @@
 import Foundation
+#if canImport(os)
 import os
+#endif
 
 /// Local SQLite database: one serialized writer and a small pool of read-only connections (WAL), so UI reads
 /// are never blocked by a long catalog import, nor by another long read (a broad search, a Smart Mix build).

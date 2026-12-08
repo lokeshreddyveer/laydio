@@ -1,11 +1,5 @@
 import SwiftUI
 
-/// The app's one network watch for Music: started the first time an error view needs it, and nothing before.
-@MainActor
-enum MusicNetwork {
-    static let watch: NetworkWatch = { let w = NetworkWatch(); w.start(); return w }()
-}
-
 /// What a failed page shows. Offline says so in one friendly sentence and retries by itself on the 2, 4, 8, 15, 30 second ladder; any other
 /// failure shows the raw text, smaller and muted, because that is what a bug report needs.
 struct MusicErrorView: View {

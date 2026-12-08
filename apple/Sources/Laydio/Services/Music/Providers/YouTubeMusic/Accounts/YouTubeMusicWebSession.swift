@@ -11,7 +11,12 @@ enum YTMWebSession {
     static let dataStore: WKWebsiteDataStore = WKWebsiteDataStore(forIdentifier: storeIdentifier)
 
     /// Google blocks embedded browsers it does not recognise; a current desktop Safari string avoids that. This is the fragile knob.
+    #if os(iOS)
+    /// On iPhone and iPad the page must look like Safari on that device: a Mac string on a touch screen gets the desktop page at desktop width (unusable) and a platform mismatch Google may refuse.
+    static let userAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
+    #else
     static let userAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4.1 Safari/605.1.15"
+    #endif
 
     static let signInURL = URL(string: "https://accounts.google.com/ServiceLogin?service=youtube&continue=https://music.youtube.com/")
     static let addAccountURL = URL(string: "https://accounts.google.com/AddSession?service=youtube&continue=https://music.youtube.com/")
