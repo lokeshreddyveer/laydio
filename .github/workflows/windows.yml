@@ -10,19 +10,9 @@ on:
 
 jobs:
   engine:
-    name: Engine (${{ matrix.arch }})
-    runs-on: ${{ matrix.runner }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          # The 2022 image: newer x64 images ship a C++ library that this Swift toolchain's clang is too old for.
-          - arch: x64
-            runner: windows-2022
-            flags: ""
-          - arch: arm64
-            runner: windows-11-arm
-            flags: -Xcxx -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH
+    name: Engine (x64)
+    # The 2022 image: newer images ship a C++ library that this Swift toolchain's clang is too old for.
+    runs-on: windows-2022
     steps:
       - uses: actions/checkout@v7
 
@@ -36,7 +26,7 @@ jobs:
         run: bash core/Scripts/fetch-sqlite.sh && bash core/Scripts/sync.sh
 
       - name: Build the engine
-        run: swift build -c release --package-path core ${{ matrix.flags }}
+        run: swift build -c release --package-path core
 
       - name: Collect the engine and the Swift runtime
         shell: pwsh
@@ -49,26 +39,22 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
-          name: engine-${{ matrix.arch }}
+          name: engine-x64
           path: engine
           if-no-files-found: error
 
   build:
     name: Build (${{ matrix.rid }})
     needs: engine
-    runs-on: ${{ matrix.runner }}
+    runs-on: windows-latest
     strategy:
       fail-fast: false
       matrix:
         include:
           - platform: x64
             rid: win-x64
-            arch: x64
-            runner: windows-latest
           - platform: ARM64
             rid: win-arm64
-            arch: arm64
-            runner: windows-11-arm
     steps:
       - uses: actions/checkout@v7
 
@@ -84,12 +70,15 @@ jobs:
           -p:Platform=${{ matrix.platform }}
           -o publish/${{ matrix.rid }}
 
+      # ARM64 has no engine yet (the Swift installer crashes on the ARM image), so it is compiled and not offered for download.
       - uses: actions/download-artifact@v8
+        if: matrix.platform == 'x64'
         with:
-          name: engine-${{ matrix.arch }}
+          name: engine-x64
           path: publish/${{ matrix.rid }}
 
       - name: Check the engine loads without a Swift install
+        if: matrix.platform == 'x64'
         shell: pwsh
         run: |
           $lib = [System.Runtime.InteropServices.NativeLibrary]::Load((Resolve-Path publish/${{ matrix.rid }}/LaydioCore.dll).Path)
@@ -98,10 +87,12 @@ jobs:
           }
 
       - name: Run the engine
+        if: matrix.platform == 'x64'
         shell: pwsh
         run: ./windows/smoke.ps1 publish/${{ matrix.rid }}
 
       - uses: actions/upload-artifact@v7
+        if: matrix.platform == 'x64'
         with:
           name: Laydio-${{ matrix.rid }}
           path: publish/${{ matrix.rid }}
