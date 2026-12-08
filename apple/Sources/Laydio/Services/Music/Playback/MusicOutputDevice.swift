@@ -151,8 +151,6 @@ final class MusicOutputDevices {
 #if os(macOS)
 // MARK: CoreAudio (macOS only)
 
-#endif
-
 /// Listing, looking up and assigning output devices through CoreAudio. Only reads and sets the device an engine points at: it never takes
 /// the device from other apps.
 enum MusicCoreAudioOutputs {
@@ -251,3 +249,4 @@ enum MusicCoreAudioOutputs {
         }
     }
 }
+#endif
