@@ -11,7 +11,7 @@ on:
 jobs:
   engine:
     name: Engine (x64)
-    runs-on: windows-latest
+    runs-on: windows-2022   # newer images ship a C++ library that this Swift toolchain's clang is too old for
     steps:
       - uses: actions/checkout@v7
 
