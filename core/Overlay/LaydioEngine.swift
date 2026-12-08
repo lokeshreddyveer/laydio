@@ -4,7 +4,8 @@ import Foundation
 @MainActor final class LaydioEngine {
     static let shared = LaydioEngine()
 
-    private let registry = MusicRegistry()
+    let registry = MusicRegistry()
+    private(set) lazy var library = MusicLibrary(directory: URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Laydio", isDirectory: true))
     private lazy var resolver = MusicStreamResolver(registry: registry)
     private var started = false
 
@@ -14,10 +15,11 @@ import Foundation
     /// Sources that need no account or server of the person's own.
     private static let firstRun = ["audius", "jiosaavn", "soundcloud", "youtubemusic"]
 
-    func start() {
+    func start(directory: URL? = nil) {
         guard !started else { return }
         started = true
-        MusicCatalogRuntime.shared.install(registry: registry, library: nil)
+        if let directory { library = MusicLibrary(directory: directory.appendingPathComponent("Library", isDirectory: true)) }
+        MusicCatalogRuntime.shared.install(registry: registry, library: library)
         registry.register(AudiusProvider())
         registry.register(SoundCloudProvider())
         registry.register(JioSaavnProvider())

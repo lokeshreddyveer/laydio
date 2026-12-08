@@ -10,6 +10,7 @@ extern void laydio_sources(void *context, laydio_callback callback);
 extern void laydio_set_source(const char *id, int enabled);
 extern void laydio_search(const char *query, void *context, laydio_callback callback);
 extern void laydio_stream(const char *track_json, void *context, laydio_callback callback);
+extern void laydio_call(const char *method, const char *arguments, void *context, laydio_callback callback);
 
 static JavaVM *vm;
 
@@ -72,4 +73,11 @@ JNIEXPORT void JNICALL ENGINE(stream)(JNIEnv *env, jobject self, jbyteArray trac
     char *t = text(env, track);
     laydio_stream(t, (*env)->NewGlobalRef(env, callback), reply);
     free(t);
+}
+
+JNIEXPORT void JNICALL ENGINE(call)(JNIEnv *env, jobject self, jbyteArray method, jbyteArray arguments, jobject callback) {
+    char *m = text(env, method), *a = text(env, arguments);
+    laydio_call(m, a, (*env)->NewGlobalRef(env, callback), reply);
+    free(m);
+    free(a);
 }

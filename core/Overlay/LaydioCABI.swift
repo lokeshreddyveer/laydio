@@ -25,7 +25,7 @@ public func laydio_start(_ dataDirectory: UnsafePointer<CChar>, _ certificates: 
     setenv("CFFIXED_USER_HOME", home, 1)
     if let certificates { setenv("URLSessionCertificateAuthorityInfoFile", certificates, 1) }
 #endif
-    MainActor.assumeIsolated { LaydioEngine.shared.start() }
+    MainActor.assumeIsolated { LaydioEngine.shared.start(directory: URL(fileURLWithPath: home, isDirectory: true)) }
 }
 
 /// Runs waiting main-thread work. The host calls this on its main thread while requests are outstanding.
@@ -60,6 +60,20 @@ public func laydio_stream(_ trackJSON: UnsafePointer<CChar>, _ context: UnsafeMu
         do {
             let track = try MusicJSONCoding.makeDecoder().decode(MusicTrack.self, from: data)
             reply.send(try await LaydioEngine.shared.stream(for: track))
+        } catch {
+            reply.send(false, String(describing: error))
+        }
+    }
+}
+
+/// Library, home, albums, artists, lyrics and "keep playing": see `LaydioEngine.call`.
+@_cdecl("laydio_call")
+public func laydio_call(_ method: UnsafePointer<CChar>, _ arguments: UnsafePointer<CChar>, _ context: UnsafeMutableRawPointer?, _ callback: LaydioCallback) {
+    let method = String(cString: method), data = Data(String(cString: arguments).utf8), reply = Reply(callback: callback, context: context)
+    Task { @MainActor in
+        do {
+            let a = try MusicJSONCoding.makeDecoder().decode(LaydioEngine.Arguments.self, from: data)
+            reply.send(try await LaydioEngine.shared.call(method, a))
         } catch {
             reply.send(false, String(describing: error))
         }

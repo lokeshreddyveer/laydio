@@ -10,7 +10,15 @@ import java.io.File
 import java.security.KeyStore
 import java.security.cert.X509Certificate
 
-data class Track(val title: String, val artist: String, val artwork: String?, val source: String, val raw: String)
+/** One thing in a list: a song, album, artist or playlist. [raw] is the engine's own JSON, handed back unchanged. */
+data class Entry(val kind: String, val title: String, val subtitle: String, val artwork: String?, val raw: String, val key: String)
+data class Section(val title: String, val items: List<Entry>)
+data class Playlist(val id: String, val name: String, val tracks: List<Entry>)
+data class Library(
+    val liked: List<Entry> = emptyList(), val playlists: List<Playlist> = emptyList(), val recent: List<Entry> = emptyList(),
+    val albums: List<Entry> = emptyList(), val artists: List<Entry> = emptyList(),
+)
+data class Lyrics(val timed: List<Pair<Long, String>>, val plain: String?)
 data class Source(val id: String, val name: String, val enabled: Boolean)
 data class Stream(val url: String, val headers: Map<String, String>)
 
@@ -71,20 +79,60 @@ object Engine {
         sources(done)
     }
 
-    fun search(query: String, done: (List<Track>) -> Unit) = ask({ Native.search(query.toByteArray(), it) }) { ok, json ->
-        if (!ok) return@ask done(emptyList())
-        done(JSONObject(json).getJSONArray("tracks").objects().map { t ->
-            Track(
-                title = t.getString("title"),
-                artist = t.getJSONArray("artists").objects().joinToString(", ") { it.optString("name") },
-                artwork = t.optJSONArray("thumbnails")?.objects()?.lastOrNull()?.optString("url"),
-                source = t.getString("providerID"),
-                raw = t.toString(),
-            )
-        })
+    fun search(query: String, done: (List<Entry>) -> Unit) = ask({ Native.search(query.toByteArray(), it) }) { ok, json ->
+        done(if (ok) JSONObject(json).getJSONArray("tracks").objects().map { entry("track", it) } else emptyList())
     }
 
-    fun stream(track: Track, done: (Stream?, String?) -> Unit) = ask({ Native.stream(track.raw.toByteArray(), it) }) { ok, json ->
+    private fun call(method: String, arguments: JSONObject, done: (String?) -> Unit) =
+        ask({ Native.call(method.toByteArray(), arguments.toString().toByteArray(), it) }) { ok, json -> done(if (ok) json else null) }
+
+    fun library(method: String = "library", arguments: JSONObject = JSONObject(), done: (Library) -> Unit) = call(method, arguments) { json ->
+        if (json == null) return@call
+        val o = JSONObject(json)
+        fun list(name: String, kind: String) = o.getJSONArray(name).objects().map { entry(kind, it) }
+        val playlists = o.getJSONArray("playlists").objects().map { p ->
+            Playlist(p.getString("id"), p.getString("name"), p.getJSONArray("tracks").objects().map { entry("track", it) })
+        }
+        done(Library(list("liked", "track"), playlists, list("recent", "track"), list("albums", "album"), list("artists", "artist")))
+    }
+
+    /** Home, search extras and artist pages: lists of titled sections. Null when the request failed. */
+    fun sections(method: String, arguments: JSONObject, done: (List<Section>?) -> Unit) = call(method, arguments) { json ->
+        done(json?.let { JSONArray(it).objects().map { s ->
+            Section(s.getString("title"), s.getJSONArray("items").objects().map { i -> i.getString("kind").let { k -> entry(k, i.getJSONObject(k)) } })
+        } })
+    }
+
+    fun tracks(method: String, arguments: JSONObject, done: (List<Entry>?) -> Unit) = call(method, arguments) { json ->
+        done(json?.let { JSONArray(it).objects().map { t -> entry("track", t) } })
+    }
+
+    fun lyrics(track: Entry, done: (Lyrics?) -> Unit) = call("lyrics", JSONObject().put("track", JSONObject(track.raw))) { json ->
+        if (json == null || !json.startsWith("{")) return@call done(null)
+        val o = JSONObject(json)
+        val timed = o.optJSONArray("synced")?.objects()?.map { it.getLong("timeMs") to it.getString("text") } ?: emptyList()
+        done(Lyrics(timed, o.optString("plain").ifEmpty { null }))
+    }
+
+    private fun entry(kind: String, o: JSONObject): Entry {
+        val artists = o.optJSONArray("artists")?.objects()?.joinToString(", ") { it.optString("name") } ?: ""
+        val subtitle = when (kind) {
+            "track" -> artists
+            "album" -> artists.ifEmpty { "Album" }
+            "playlist" -> o.optString("owner").ifEmpty { "Playlist" }
+            else -> "Artist"
+        }
+        return Entry(
+            kind = kind,
+            title = o.optString("title").ifEmpty { o.optString("name") },
+            subtitle = subtitle,
+            artwork = o.optJSONArray("thumbnails")?.objects()?.lastOrNull()?.optString("url"),
+            raw = o.toString(),
+            key = o.getString("providerID") + ":" + o.getString("id"),
+        )
+    }
+
+    fun stream(track: Entry, done: (Stream?, String?) -> Unit) = ask({ Native.stream(track.raw.toByteArray(), it) }) { ok, json ->
         if (!ok) return@ask done(null, json)
         val o = JSONObject(json)
         val headers = o.optJSONObject("headers")

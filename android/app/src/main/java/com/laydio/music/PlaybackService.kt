@@ -2,6 +2,8 @@ package com.laydio.music
 
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.ForwardingPlayer
+import androidx.media3.common.Player
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.ResolvingDataSource
@@ -32,7 +34,7 @@ class PlaybackService : MediaSessionService() {
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
-        session = MediaSession.Builder(this, player).build()
+        session = MediaSession.Builder(this, QueuePlayer(player)).build()
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = session
@@ -42,4 +44,13 @@ class PlaybackService : MediaSessionService() {
         session = null
         super.onDestroy()
     }
+}
+
+/** The player holds one song at a time; next and previous on the lock screen and headphones move through the app's queue. */
+private class QueuePlayer(player: Player) : ForwardingPlayer(player) {
+    private val extra = intArrayOf(COMMAND_SEEK_TO_NEXT, COMMAND_SEEK_TO_PREVIOUS)
+    override fun getAvailableCommands(): Player.Commands = super.getAvailableCommands().buildUpon().addAll(*extra).build()
+    override fun isCommandAvailable(command: Int) = command in extra || super.isCommandAvailable(command)
+    override fun seekToNext() = Playback.next()
+    override fun seekToPrevious() = Playback.previous()
 }

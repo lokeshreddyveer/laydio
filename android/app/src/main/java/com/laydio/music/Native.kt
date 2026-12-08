@@ -17,4 +17,5 @@ object Native {
     external fun setSource(id: ByteArray, enabled: Boolean)
     external fun search(query: ByteArray, callback: Reply)
     external fun stream(track: ByteArray, callback: Reply)
+    external fun call(method: ByteArray, arguments: ByteArray, callback: Reply)
 }
