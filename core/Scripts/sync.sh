@@ -6,6 +6,7 @@ rm -rf Sources/LaydioCore/Shared Sources/LaydioCore/Overlay
 mkdir -p Sources/LaydioCore/Shared
 ln -s ../../Overlay Sources/LaydioCore/Overlay
 while IFS= read -r f; do
+  f=${f%$'\r'}   # a Windows checkout adds CR
   [ -z "$f" ] && continue
   mkdir -p "Sources/LaydioCore/Shared/$(dirname "$f")"
   ln "../apple/Sources/Laydio/$f" "Sources/LaydioCore/Shared/$f"   # hard link: SwiftPM skips symlinked files

@@ -2,6 +2,11 @@ using System.Runtime.InteropServices.WindowsRuntime;
 using Windows.Foundation;
 using Windows.Storage.Streams;
 using Windows.Web.Http;
+using HttpClient = Windows.Web.Http.HttpClient;
+using HttpCompletionOption = Windows.Web.Http.HttpCompletionOption;
+using HttpMethod = Windows.Web.Http.HttpMethod;
+using HttpRequestMessage = Windows.Web.Http.HttpRequestMessage;
+using HttpResponseMessage = Windows.Web.Http.HttpResponseMessage;
 
 namespace Laydio;
 

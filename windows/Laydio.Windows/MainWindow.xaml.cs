@@ -2,7 +2,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Windows.Media.Core;
 using Windows.Media.Playback;
-using Windows.Web.Http;
+using HttpClient = Windows.Web.Http.HttpClient;
 
 namespace Laydio;
 
