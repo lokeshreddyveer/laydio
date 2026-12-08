@@ -44,12 +44,8 @@ public static class Smoke {
 $data = Join-Path ([IO.Path]::GetTempPath()) ("laydio-diag-" + [guid]::NewGuid())
 New-Item -ItemType Directory $data | Out-Null
 [Smoke]::Start($data)
-$ids = "audius","soundcloud","jiosaavn","youtube-music","itunes"
-foreach ($id in $ids) { [Smoke]::Set($id, $false) }
-Write-Host "no sources"; $null = [Smoke]::Search("daft punk")
-foreach ($id in $ids) {
-    Write-Host "== $id"
-    [Smoke]::Set($id, $true); $null = [Smoke]::Search("daft punk"); [Smoke]::Set($id, $false)
-}
-Write-Host "== lyrics"
-$null = [Smoke]::Call("lyrics", '{"track":{"id":"x","providerID":"jiosaavn","title":"Get Lucky","durationMs":248000,"artists":[{"name":"Daft Punk"}]}}')
+Write-Host "== sources before"; $null = [Smoke]::Sources()
+Write-Host "== lyrics (network, no source list)"
+$null = [Smoke]::Call("lyrics", '{"track":{"id":"x","providerID":"jiosaavn","title":"Get Lucky","durationMs":248000,"artists":[{"id":"a","name":"Daft Punk"}]}}')
+Write-Host "== sources after"; $null = [Smoke]::Sources()
+Write-Host "== home"; $null = [Smoke]::Call("home", '{}')
