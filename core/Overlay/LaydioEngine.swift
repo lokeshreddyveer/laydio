@@ -13,7 +13,7 @@ import Foundation
     struct SearchAnswer: Codable, Sendable { var tracks: [MusicTrack]; var failed: [String] }
 
     /// Sources that need no account or server of the person's own.
-    private static let firstRun = ["audius", "jiosaavn", "soundcloud", "youtubemusic"]
+    private static let firstRun = ["audius", "jiosaavn", "soundcloud", "youtube-music"]
 
     func start(directory: URL? = nil) {
         guard !started else { return }

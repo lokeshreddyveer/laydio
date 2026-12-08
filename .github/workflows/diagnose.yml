@@ -1,0 +1,21 @@
+name: Diagnose engine
+on:
+  push:
+    branches: [android-windows]
+    paths: [windows/diagnose.ps1, .github/workflows/diagnose.yml]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  run:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: engine-x64
+          path: engine
+          run-id: 48143901047
+          github-token: ${{ github.token }}
+      - shell: pwsh
+        run: ./windows/diagnose.ps1 engine
