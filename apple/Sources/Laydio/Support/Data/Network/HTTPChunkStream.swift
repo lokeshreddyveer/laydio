@@ -32,8 +32,13 @@ final class HTTPChunkStream: NSObject, URLSessionDataDelegate, AsyncSequence, @u
     /// Starts the request and returns once the response head has arrived (or the request failed before it).
     static func open(_ request: URLRequest, session: URLSession, allowRedirect: (@Sendable (URL) -> Bool)? = nil) async throws -> (HTTPChunkStream, URLResponse) {
         let stream = HTTPChunkStream(allowRedirect: allowRedirect)
+#if canImport(Darwin)
         let task = session.dataTask(with: request)
         task.delegate = stream
+#else
+        // Off Apple platforms a task's own delegate is never called (the request just waits), so each request gets a session that listens.
+        let task = URLSession(configuration: session.configuration, delegate: stream, delegateQueue: nil).dataTask(with: request)
+#endif
         stream.lock.withLock { stream.task = task }
         let response = try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (c: CheckedContinuation<URLResponse, Error>) in
@@ -123,6 +128,9 @@ final class HTTPChunkStream: NSObject, URLSessionDataDelegate, AsyncSequence, @u
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+#if !canImport(Darwin)
+        session.finishTasksAndInvalidate()   // lets go of this request's own session, which holds this object
+#endif
         lock.lock()
         finished = true
         if let error { failure = error }

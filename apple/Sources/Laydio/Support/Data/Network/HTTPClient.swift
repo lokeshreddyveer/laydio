@@ -75,7 +75,17 @@ final class HTTPClient: @unchecked Sendable {
 
     /// A whole response held in memory, for bounded range reads. The size is checked after the read, so callers keep their windows small.
     func fetch(_ request: URLRequest, maxBytes: Int = 8_000_000, allowRedirect: (@Sendable (URL) -> Bool)? = nil) async throws -> (data: Data, response: URLResponse) {
+#if canImport(Darwin)
         let (data, response) = try await session.data(for: TransportSecurity.secured(request), delegate: CheckedRedirectGuard(allow: allowRedirect))
+#else
+        // A per-request delegate is never called off Apple platforms; the chunk stream applies the same redirect rules.
+        let (stream, response) = try await HTTPChunkStream.open(TransportSecurity.secured(request), session: session, allowRedirect: allowRedirect)
+        var data = Data()
+        for try await chunk in stream {
+            data.append(chunk)
+            if data.count > maxBytes { break }
+        }
+#endif
         if data.count > maxBytes { throw NetworkError.tooLarge(limit: Int64(maxBytes)) }
         return (data, response)
     }
@@ -95,8 +105,14 @@ final class HTTPClient: @unchecked Sendable {
     func download(_ request: URLRequest, maxBytes: Int64,
                   progress: (@Sendable (Int64, Int64?) -> Void)? = nil) async throws -> DownloadResult {
         let delegate = DownloadDelegate(maxBytes: maxBytes, progress: progress)
+#if canImport(Darwin)
         let task = session.downloadTask(with: TransportSecurity.secured(request))
         task.delegate = delegate
+#else
+        let own = URLSession(configuration: session.configuration, delegate: delegate, delegateQueue: nil)
+        defer { own.finishTasksAndInvalidate() }
+        let task = own.downloadTask(with: TransportSecurity.secured(request))
+#endif
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (cont: CheckedContinuation<DownloadResult, Error>) in
                 delegate.continuation = cont
