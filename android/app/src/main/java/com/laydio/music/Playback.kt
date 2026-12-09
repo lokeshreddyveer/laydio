@@ -50,10 +50,12 @@ object Playback {
     private var connecting = false
     private var request = 0
     private var loaded: Entry? = null
+    /** A radio station or podcast episode: played straight from its address, outside the music queue (as on iPhone, which keeps them apart). */
+    private var direct = false
 
     private val listener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
-        override fun onPlaybackStateChanged(state: Int) { if (state == Player.STATE_ENDED) move("next", JSONObject().put("flag", true)) }
+        override fun onPlaybackStateChanged(state: Int) { if (state == Player.STATE_ENDED && !direct) move("next", JSONObject().put("flag", true)) }
         override fun onPlayerError(error: PlaybackException) { message = "This song would not play." }
     }
 
@@ -88,7 +90,22 @@ object Playback {
     /** A change to the queue that leaves the current song playing. */
     private fun edit(method: String, arguments: JSONObject = JSONObject()) = Engine.queue(method, arguments) { it?.let(::apply) }
 
+    fun playAddress(title: String, subtitle: String, artwork: String?, url: String, from: String) {
+        remember()
+        direct = true
+        sourceName = from
+        val entry = Entry("direct", title, subtitle, artwork, url, url)
+        queue = listOf(entry); index = 0; shuffle = false; repeat = "off"; message = null
+        request++
+        val p = player ?: return
+        p.stop()
+        val metadata = MediaMetadata.Builder().setTitle(title).setArtist(subtitle).setArtworkUri(artwork?.let(Uri::parse)).build()
+        p.setMediaItem(MediaItem.Builder().setMediaId(url).setUri(url).setMediaMetadata(metadata).build())
+        p.prepare(); p.play()
+    }
+
     fun play(list: List<Entry>, at: Int, from: String? = null) {
+        direct = false
         sourceName = from
         move("play", JSONObject().put("tracks", Engine.raw(list)).put("index", at).apply { from?.let { put("name", it) } })
     }
@@ -119,15 +136,15 @@ object Playback {
         val track = loaded ?: return
         loaded = null
         val ms = position
-        if (ms > 5_000) Engine.library("played", JSONObject().put("track", JSONObject(track.raw)).put("ms", ms)) { Model.library = it }
+        if (track.kind == "track" && ms > 5_000) Engine.library("played", JSONObject().put("track", JSONObject(track.raw)).put("ms", ms)) { Model.library = it }
     }
 
     fun toggle() { player?.let { if (it.isPlaying) it.pause() else it.play() } }
     fun seek(ms: Long) { player?.seekTo(ms) }
 
-    fun next() = move("next")
+    fun next() { if (!direct) move("next") }
 
-    fun previous() { if (position > 3_000 || index == 0) seek(0) else move("previous") }
+    fun previous() { if (direct || position > 3_000 || index == 0) seek(0) else move("previous") }
 
     fun toggleShuffle() = edit("shuffle", JSONObject().put("flag", !shuffle))
 

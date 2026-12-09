@@ -32,9 +32,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 
-private enum class Place { Listen, Library, Search, Sources }
+private enum class Place { Listen, Radio, Podcasts, Library, Search, Sources }
 
-private val tabs = listOf(Place.Listen to ("Listen Now" to Icons.Default.PlayCircle), Place.Library to ("Your Library" to Icons.Default.LibraryMusic))
+private val tabs = listOf(Place.Listen to ("Listen Now" to Icons.Default.PlayCircle), Place.Radio to ("Radio" to Icons.Default.Sensors), Place.Podcasts to ("Podcasts" to Icons.Default.Mic), Place.Library to ("Your Library" to Icons.Default.LibraryMusic))
 
 @Composable
 fun App() {
@@ -42,28 +42,34 @@ fun App() {
     var player by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     val page = Model.pages.lastOrNull()
-    BackHandler(page != null) { Model.pages.removeAt(Model.pages.lastIndex) }
-    BackHandler(page == null && place != Place.Listen && !player) { place = Place.Listen }
+    val show = Model.shows.lastOrNull()
+    val deep = page != null || show != null
+    val back = { if (page != null) Model.pages.removeAt(Model.pages.lastIndex) else Model.shows.removeAt(Model.shows.lastIndex); Unit }
+    BackHandler(deep) { back() }
+    BackHandler(!deep && place != Place.Listen && !player) { place = Place.Listen }
     Box(Modifier.fillMaxSize().background(Forge.background)) {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
-            Row(Modifier.fillMaxWidth().padding(start = if (page != null) 4.dp else 20.dp, end = 8.dp, top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (page != null) IconButton({ Model.pages.removeAt(Model.pages.lastIndex) }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Forge.text) }
+            Row(Modifier.fillMaxWidth().padding(start = if (deep) 4.dp else 20.dp, end = 8.dp, top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (deep) IconButton({ back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Forge.text) }
                 Text(
-                    when { page != null -> ""; place == Place.Listen -> "Listen Now"; place == Place.Library -> "Your Library"; place == Place.Search -> "Search"; else -> "Sources" },
+                    when { deep -> ""; place == Place.Listen -> "Listen Now"; place == Place.Radio -> "Radio"; place == Place.Podcasts -> "Podcasts"; place == Place.Library -> "Your Library"; place == Place.Search -> "Search"; else -> "Sources" },
                     Modifier.weight(1f), style = Forge.pageTitle, color = Forge.text, maxLines = 1,
                 )
-                if (page == null && place != Place.Search) IconButton({ place = Place.Search }) { Icon(Icons.Default.Search, "Search", tint = Forge.text) }
-                if (page != null) Spacer(Modifier.weight(1f))
+                if (!deep && place != Place.Search) IconButton({ place = Place.Search }) { Icon(Icons.Default.Search, "Search", tint = Forge.text) }
+                if (deep) Spacer(Modifier.weight(1f))
                 Box {
                     IconButton({ menu = true }) { Icon(Icons.Default.MoreHoriz, "More", tint = Forge.text) }
                     DropdownMenu(menu, { menu = false }, containerColor = Forge.elevated) {
-                        DropdownMenuItem({ Text("Sources") }, { menu = false; Model.pages.clear(); Model.loadSources(); place = Place.Sources })
+                        DropdownMenuItem({ Text("Sources") }, { menu = false; Model.pages.clear(); Model.shows.clear(); Model.loadSources(); place = Place.Sources })
                     }
                 }
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 when {
                     page != null -> PageScreen(page)
+                    show != null -> ShowScreen(show)
+                    place == Place.Radio -> RadioScreen()
+                    place == Place.Podcasts -> PodcastsScreen()
                     place == Place.Listen -> HomeScreen()
                     place == Place.Search -> SearchScreen()
                     place == Place.Library -> LibraryScreen()
@@ -73,7 +79,7 @@ fun App() {
         }
         Column(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp)) {
             Playback.current?.let { MiniPlayer(it) { player = true }; Spacer(Modifier.height(8.dp)) }
-            TabBar(place) { place = it; Model.pages.clear() }
+            TabBar(place) { place = it; Model.pages.clear(); Model.shows.clear() }
         }
         if (player && Playback.current != null) NowPlaying { player = false }
     }

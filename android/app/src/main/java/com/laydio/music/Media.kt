@@ -1,0 +1,121 @@
+package com.laydio.music
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+
+/** An opened podcast show; [page] is null while it loads. */
+class ShowState(val show: Show) {
+    var page by mutableStateOf<ShowPage?>(null)
+    var failed by mutableStateOf(false)
+}
+
+private val genres = listOf(null to "All shows", 1489 to "News", 1318 to "Technology", 1303 to "Comedy", 1321 to "Business", 1545 to "Sports", 1324 to "Society & Culture",
+    1488 to "True Crime", 1304 to "Education", 1307 to "Health & Fitness", 1301 to "Arts", 1309 to "TV & Film", 1487 to "History", 1533 to "Science", 1310 to "Music")
+
+private val radioKinds = listOf("popular" to "Popular", "tag:news" to "News", "tag:pop" to "Pop", "tag:rock" to "Rock", "tag:jazz" to "Jazz", "tag:classical" to "Classical",
+    "language:hindi" to "Hindi", "language:telugu" to "Telugu", "language:tamil" to "Tamil", "language:english" to "English", "language:spanish" to "Spanish")
+
+@Composable
+private fun Chips(items: List<String>, selected: Int, pick: (Int) -> Unit) {
+    LazyRow(contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(items.size) { i ->
+            val on = i == selected
+            Text(items[i], Modifier.clip(RoundedCornerShape(20.dp)).background(if (on) Forge.accent else Forge.elevated).clickable { pick(i) }.padding(horizontal = 14.dp, vertical = 8.dp),
+                color = if (on) Color.Black else Forge.text, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+@Composable
+fun RadioScreen() {
+    var kind by remember { mutableIntStateOf(0) }
+    var stations by remember { mutableStateOf<List<Station>?>(null) }
+    var failed by remember { mutableStateOf(false) }
+    LaunchedEffect(kind) {
+        stations = null; failed = false
+        val (mode, name) = radioKinds[kind].first.split(":").let { it[0] to it.getOrElse(1) { "" } }
+        Engine.stations(mode, name) { stations = it.orEmpty(); failed = it == null }
+    }
+    Column {
+        Chips(radioKinds.map { it.second }, kind) { kind = it }
+        val list = stations ?: return@Column LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (list.isEmpty()) Text(if (failed) "The radio directory could not be reached." else "No stations found.", Modifier.padding(24.dp), color = Forge.secondary)
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 170.dp)) {
+            items(list) { s ->
+                Row(Modifier.fillMaxWidth().clickable { Playback.playAddress(s.name, s.facts.ifEmpty { "Live radio" }, s.artwork, s.url, "Radio") }.padding(start = 20.dp, end = 12.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Artwork(s.artwork, 54.dp)
+                    Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+                        Text(s.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = Forge.rowTitle, color = Forge.text)
+                        Text(s.facts, maxLines = 1, overflow = TextOverflow.Ellipsis, style = Forge.rowSub, color = Forge.secondary)
+                    }
+                    Text("LIVE", color = Forge.accent, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.labelSmall)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun PodcastsScreen() {
+    var genre by remember { mutableIntStateOf(0) }
+    var shows by remember { mutableStateOf<List<Show>?>(null) }
+    var failed by remember { mutableStateOf(false) }
+    LaunchedEffect(genre) {
+        shows = null; failed = false
+        Engine.topShows(genres[genre].first) { shows = it.orEmpty(); failed = it == null }
+    }
+    Column {
+        Chips(genres.map { it.second }, genre) { genre = it }
+        val list = shows ?: return@Column LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (list.isEmpty()) Text(if (failed) "The podcast directory could not be reached." else "No shows found.", Modifier.padding(24.dp), color = Forge.secondary)
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 170.dp)) {
+            items(list) { s ->
+                Row(Modifier.fillMaxWidth().clickable { Model.openShow(s) }.padding(start = 20.dp, end = 12.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Artwork(s.artwork, 64.dp)
+                    Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+                        Text(s.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = Forge.rowTitle, color = Forge.text)
+                        Text(s.author, maxLines = 1, overflow = TextOverflow.Ellipsis, style = Forge.rowSub, color = Forge.secondary)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ShowScreen(state: ShowState) {
+    val page = state.page ?: return if (state.failed) Text("This show would not load.", Modifier.padding(24.dp), color = Forge.secondary) else LinearProgressIndicator(Modifier.fillMaxWidth())
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 170.dp)) {
+        item {
+            Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Artwork(page.artwork ?: state.show.artwork, 200.dp)
+                Text(page.title, Modifier.padding(top = 14.dp), style = Forge.sectionTitle, color = Forge.text)
+                Text(page.author, color = Forge.secondary)
+                if (page.summary.isNotBlank()) Text(page.summary, Modifier.padding(top = 10.dp), maxLines = 4, overflow = TextOverflow.Ellipsis, color = Forge.secondary, style = Forge.rowSub)
+            }
+        }
+        items(page.episodes) { e ->
+            Row(Modifier.fillMaxWidth().clickable { Playback.playAddress(e.title, page.title, e.artwork ?: page.artwork, e.audio, page.title) }.padding(start = 20.dp, end = 12.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(e.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = Forge.rowTitle, color = Forge.text)
+                    val minutes = e.seconds?.let { "${it / 60} min" }
+                    Text(listOfNotNull(e.published?.let { java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(it)) }, minutes).joinToString(" · "), style = Forge.rowSub, color = Forge.secondary)
+                }
+            }
+        }
+    }
+}

@@ -43,6 +43,13 @@ object Model {
     var library by mutableStateOf(Library())
     var sources by mutableStateOf<List<Source>>(emptyList())
     val pages = mutableStateListOf<Page>()
+    val shows = mutableStateListOf<ShowState>()
+
+    fun openShow(show: Show) {
+        val state = ShowState(show)
+        shows.add(state)
+        Engine.show(show.id) { state.page = it; state.failed = it == null }
+    }
 
     fun refresh() {
         Engine.library { library = it }

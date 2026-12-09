@@ -22,6 +22,10 @@ data class Lyrics(val timed: List<Pair<Long, String>>, val plain: String?)
 data class Source(val id: String, val name: String, val enabled: Boolean)
 /** The engine's play queue after a move. [moved] is false when there was nothing to move to. */
 data class QueueState(val tracks: List<Entry>, val index: Int, val shuffle: Boolean, val repeat: String, val moved: Boolean)
+data class Station(val id: String, val name: String, val facts: String, val artwork: String?, val url: String)
+data class Show(val id: String, val title: String, val author: String, val artwork: String?)
+data class Episode(val title: String, val summary: String, val audio: String, val artwork: String?, val published: Long?, val seconds: Int?)
+data class ShowPage(val title: String, val author: String, val summary: String, val artwork: String?, val episodes: List<Episode>)
 data class Stream(val url: String, val headers: Map<String, String>)
 
 /** Main-thread wrapper around [Native]. The engine's main-thread work runs only while pumped, so it is pumped while answers are due. */
@@ -114,6 +118,27 @@ object Engine {
         done(json?.let {
             val o = JSONObject(it)
             QueueState(o.getJSONArray("tracks").objects().map { t -> entry("track", t) }, o.optInt("index", 0), o.getBoolean("shuffle"), o.getString("repeatMode"), o.getBoolean("moved"))
+        })
+    }
+
+    fun stations(mode: String, name: String = "", done: (List<Station>?) -> Unit) = call("radio.list", JSONObject().put("mode", mode).put("name", name)) { json ->
+        done(json?.let { JSONArray(it).objects().map { o ->
+            val facts = listOfNotNull(o.optString("country").ifEmpty { null }, o.optJSONArray("tags")?.let { t -> (0 until minOf(2, t.length())).joinToString(", ") { t.getString(it) } }?.ifEmpty { null }).joinToString(" · ")
+            Station(o.getString("id"), o.getString("name"), facts, o.optString("favicon").ifEmpty { null }, o.getString("stream"))
+        } })
+    }
+
+    private fun shows(json: String?) = json?.let { JSONArray(it).objects().map { o -> Show(o.getString("id"), o.getString("title"), o.optString("author"), o.optString("artwork").ifEmpty { null }) } }
+    fun topShows(genre: Int?, done: (List<Show>?) -> Unit) = call("podcast.top", JSONObject().apply { genre?.let { put("to", it) } }) { done(shows(it)) }
+    fun searchShows(query: String, done: (List<Show>?) -> Unit) = call("podcast.search", JSONObject().put("query", query)) { done(shows(it)) }
+    fun show(id: String, done: (ShowPage?) -> Unit) = call("podcast.show", JSONObject().put("id", id)) { json ->
+        done(json?.let {
+            val o = JSONObject(it)
+            ShowPage(o.getString("title"), o.optString("author"), o.optString("summary"), o.optString("artwork").ifEmpty { null },
+                o.getJSONArray("episodes").objects().map { e ->
+                    Episode(e.getString("title"), e.optString("summary"), e.getString("audio"), e.optString("artwork").ifEmpty { null },
+                        if (e.has("published")) e.getLong("published") else null, if (e.has("seconds")) e.getInt("seconds") else null)
+                })
         })
     }
 

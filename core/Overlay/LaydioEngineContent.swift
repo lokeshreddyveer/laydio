@@ -48,6 +48,7 @@ extension LaydioEngine {
         case "lyrics": return await lyrics(try need(a.track))
         case "more": return await more(try need(a.track))
         case _ where method.hasPrefix("queue."): return await queueCall(method, a)
+        case _ where method.hasPrefix("radio.") || method.hasPrefix("podcast."): return try await mediaCall(method, a)
         default: throw MusicError.unsupported(method)
         }
         // Every library method answers with the whole library, saved before it is reported.
