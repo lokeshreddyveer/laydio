@@ -1,7 +1,13 @@
 package com.laydio.music
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -20,22 +26,24 @@ import kotlinx.coroutines.delay
 
 @Composable
 fun MiniPlayer(track: Entry, open: () -> Unit) {
-    Surface(tonalElevation = 3.dp, modifier = Modifier.clickable(onClick = open)) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Artwork(track.artwork)
+    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Forge.glass).border(1.dp, Forge.line, RoundedCornerShape(18.dp)).clickable(onClick = open)) {
+        Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Artwork(track.artwork, 40.dp)
             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
-                Text(Playback.message ?: track.subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+                Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = Forge.text)
+                Text(Playback.message ?: track.subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = Forge.secondary)
             }
             PlayButton()
-            IconButton(Playback::next) { Icon(Icons.Default.SkipNext, "Next") }
+            IconButton(Playback::next) { Icon(Icons.Default.SkipNext, "Next", tint = Forge.text) }
         }
+        val fraction = if (Playback.duration > 0) (Playback.position.toFloat() / Playback.duration).coerceIn(0f, 1f) else 0f
+        Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(fraction).height(2.dp).background(Forge.accent))
     }
 }
 
 @Composable
 private fun PlayButton() {
-    IconButton(Playback::toggle) { Icon(if (Playback.playing) Icons.Default.Pause else Icons.Default.PlayArrow, if (Playback.playing) "Pause" else "Play") }
+    IconButton(Playback::toggle) { Icon(if (Playback.playing) Icons.Default.Pause else Icons.Default.PlayArrow, if (Playback.playing) "Pause" else "Play", tint = Forge.text) }
 }
 
 private fun time(ms: Long) = "%d:%02d".format(ms / 60_000, ms / 1_000 % 60)
@@ -57,7 +65,7 @@ fun NowPlaying(close: () -> Unit) {
         loadingLyrics = true
         Engine.lyrics(track) { if (Playback.current?.key == track.key) { lyrics = it; loadingLyrics = false } }
     }
-    Surface(Modifier.fillMaxSize()) {
+    Surface(Modifier.fillMaxSize(), color = Forge.background) {
         Column(Modifier.safeDrawingPadding().padding(horizontal = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(close) { Icon(Icons.Default.KeyboardArrowDown, "Close") }
@@ -65,10 +73,10 @@ fun NowPlaying(close: () -> Unit) {
                 IconButton({ Model.like(track) }) { Icon(if (Model.isLiked(track)) Icons.Default.Favorite else Icons.Default.FavoriteBorder, "Like") }
                 TrackMenu(track)
             }
-            TabRow(pane) {
-                listOf("Playing", "Lyrics", "Up next").forEachIndexed { i, name -> Tab(pane == i, { pane = i }, text = { Text(name) }) }
+            TabRow(pane, containerColor = Color.Transparent, contentColor = Forge.accent) {
+                listOf("Playing", "Lyrics", "Up next").forEachIndexed { i, name -> Tab(pane == i, { pane = i }, text = { Text(name, color = if (pane == i) Forge.text else Forge.secondary) }) }
             }
-            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Box(Modifier.weight(1f).fillMaxWidth().clipToBounds(), contentAlignment = Alignment.Center) {
                 when (pane) {
                     0 -> BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Artwork(track.artwork, minOf(maxWidth, maxHeight) - 24.dp) }
                     1 -> LyricsPane(lyrics, loadingLyrics, position)
@@ -83,10 +91,11 @@ fun NowPlaying(close: () -> Unit) {
                     }
                 }
             }
-            Text(track.title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(Playback.message ?: track.subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(track.title, style = Forge.pageTitle, color = Forge.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 12.dp))
+            Text(Playback.message ?: track.subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis, color = Forge.secondary, style = Forge.rowSub)
             val length = Playback.duration.coerceAtLeast(1)
             Slider(
+                colors = SliderDefaults.colors(thumbColor = Forge.text, activeTrackColor = Forge.accent, inactiveTrackColor = Forge.lineStrong),
                 value = dragging ?: (position.toFloat() / length).coerceIn(0f, 1f),
                 onValueChange = { dragging = it },
                 onValueChangeFinished = { dragging?.let { Playback.seek((it * length).toLong()) }; dragging = null },
@@ -97,11 +106,11 @@ fun NowPlaying(close: () -> Unit) {
                 Text(time(Playback.duration), style = MaterialTheme.typography.labelSmall)
             }
             Row(Modifier.fillMaxWidth().padding(bottom = 16.dp), Arrangement.SpaceEvenly, Alignment.CenterVertically) {
-                IconToggleButton(Playback.shuffle, { Playback.toggleShuffle() }) { Icon(Icons.Default.Shuffle, "Shuffle") }
+                IconButton(Playback::toggleShuffle) { Icon(Icons.Default.Shuffle, "Shuffle", tint = if (Playback.shuffle) Forge.accent else Forge.text) }
                 IconButton(Playback::previous) { Icon(Icons.Default.SkipPrevious, "Previous") }
                 PlayButton()
                 IconButton(Playback::next) { Icon(Icons.Default.SkipNext, "Next") }
-                IconToggleButton(Playback.repeatOne, { Playback.repeatOne = it }) { Icon(Icons.Default.RepeatOne, "Repeat this song") }
+                IconButton(Playback::cycleRepeat) { Icon(if (Playback.repeat == "one") Icons.Default.RepeatOne else Icons.Default.Repeat, "Repeat", tint = if (Playback.repeat == "off") Forge.text else Forge.accent) }
             }
         }
     }
@@ -121,8 +130,8 @@ private fun LyricsPane(lyrics: Lyrics?, loading: Boolean, position: Long) {
                 text,
                 Modifier.fillMaxWidth().clickable(enabled = at >= 0) { Playback.seek(at) }.padding(vertical = 6.dp),
                 textAlign = TextAlign.Center,
-                style = if (i == now) MaterialTheme.typography.titleLarge else MaterialTheme.typography.bodyLarge,
-                color = if (now < 0 || i == now) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                style = if (i == now) Forge.sectionTitle else MaterialTheme.typography.titleMedium,
+                color = if (now < 0 || i == now) Forge.text else Forge.tertiary,
             )
         }
     }

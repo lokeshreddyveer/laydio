@@ -28,7 +28,9 @@ object Playback {
         private set
     var shuffle by mutableStateOf(false)
         private set
-    var repeatOne by mutableStateOf(false)
+    /** "off", "all" or "one", as the engine's queue keeps it. */
+    var repeat by mutableStateOf("off")
+        private set
     val current: Entry? get() = queue.getOrNull(index)
 
     val position: Long get() = player?.currentPosition ?: 0
@@ -37,15 +39,11 @@ object Playback {
     private var player: Player? = null
     private var connecting = false
     private var request = 0
-    private var inOrder: List<Entry> = emptyList()
     private var loaded: Entry? = null
 
     private val listener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
-        override fun onPlaybackStateChanged(state: Int) {
-            if (state != Player.STATE_ENDED) return
-            if (repeatOne) { player?.seekTo(0); player?.play() } else next()
-        }
+        override fun onPlaybackStateChanged(state: Int) { if (state == Player.STATE_ENDED) move("next", JSONObject().put("flag", true)) }
         override fun onPlayerError(error: PlaybackException) { message = "This song would not play." }
     }
 
@@ -60,18 +58,32 @@ object Playback {
         }, ContextCompat.getMainExecutor(app))
     }
 
-    fun play(list: List<Entry>, at: Int) {
-        inOrder = list
-        shuffle = false
-        queue = list
-        start(at)
+    private fun apply(state: QueueState) {
+        queue = state.tracks
+        index = state.index
+        shuffle = state.shuffle
+        repeat = state.repeat
     }
 
-    fun jump(at: Int) = start(at)
+    /** Asks the engine's queue to move, then plays whatever it now points at. */
+    private fun move(method: String, arguments: JSONObject = JSONObject(), replays: Boolean = true) {
+        val mine = ++request
+        Engine.queue(method, arguments) { state ->
+            if (state == null || mine != request) return@queue
+            apply(state)
+            if (state.moved && replays) start()
+        }
+    }
 
-    private fun start(at: Int) {
+    /** A change to the queue that leaves the current song playing. */
+    private fun edit(method: String, arguments: JSONObject = JSONObject()) = Engine.queue(method, arguments) { it?.let(::apply) }
+
+    fun play(list: List<Entry>, at: Int) = move("play", JSONObject().put("tracks", Engine.raw(list)).put("index", at))
+
+    fun jump(at: Int) = move("jump", JSONObject().put("to", at))
+
+    private fun start() {
         remember()
-        index = at
         val track = current ?: return
         message = null
         val mine = ++request
@@ -100,31 +112,15 @@ object Playback {
     fun toggle() { player?.let { if (it.isPlaying) it.pause() else it.play() } }
     fun seek(ms: Long) { player?.seekTo(ms) }
 
-    fun next() {
-        if (index + 1 < queue.size) return start(index + 1)
-        val last = current ?: return
-        // The end of the list: carry on with similar songs.
-        Engine.tracks("more", JSONObject().put("track", JSONObject(last.raw))) { more ->
-            val fresh = more.orEmpty().filter { m -> queue.none { it.key == m.key } }
-            if (current?.key != last.key || fresh.isEmpty()) return@tracks
-            queue = queue + fresh
-            inOrder = inOrder + fresh
-            start(index + 1)
-        }
-    }
+    fun next() = move("next")
 
-    fun previous() { if (position > 3_000 || index == 0) seek(0) else start(index - 1) }
+    fun previous() { if (position > 3_000 || index == 0) seek(0) else move("previous") }
 
-    fun toggleShuffle() {
-        val now = current ?: return
-        shuffle = !shuffle
-        queue = if (shuffle) listOf(now) + (queue - now).shuffled() else inOrder
-        index = queue.indexOf(now).coerceAtLeast(0)
-    }
+    fun toggleShuffle() = edit("shuffle", JSONObject().put("flag", !shuffle))
 
-    fun playNext(track: Entry) {
-        if (queue.isEmpty()) return play(listOf(track), 0)
-        queue = queue.toMutableList().apply { add(index + 1, track) }
-        inOrder = inOrder + track
-    }
+    fun cycleRepeat() = edit("repeat", JSONObject().put("mode", when (repeat) { "off" -> "all"; "all" -> "one"; else -> "off" }))
+
+    fun playNext(track: Entry) = if (queue.isEmpty()) play(listOf(track), 0) else edit("playNext", JSONObject().put("tracks", Engine.raw(listOf(track))))
+
+    fun addToQueue(track: Entry) = if (queue.isEmpty()) play(listOf(track), 0) else edit("add", JSONObject().put("tracks", Engine.raw(listOf(track))))
 }

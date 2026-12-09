@@ -7,6 +7,10 @@ extension LaydioEngine {
         var track: MusicTrack?, album: MusicAlbum?, artist: MusicArtist?, playlist: MusicPlaylist?
         var id: String?, name: String?, query: String?
         var index: Int?, ms: Int64?
+        var tracks: [MusicTrack]?
+        var flag: Bool?
+        var mode: String?
+        var to: Int?
     }
 
     struct LibraryAnswer: Encodable, Sendable {
@@ -43,6 +47,7 @@ extension LaydioEngine {
         case "artist": return try await artist(try need(a.artist))
         case "lyrics": return await lyrics(try need(a.track))
         case "more": return await more(try need(a.track))
+        case _ where method.hasPrefix("queue."): return await queueCall(method, a)
         default: throw MusicError.unsupported(method)
         }
         // Every library method answers with the whole library, saved before it is reported.
@@ -130,7 +135,7 @@ extension LaydioEngine {
     }
 
     /// Songs to keep going with after the last one: the source's own suggestions, or else more by the same artist.
-    private func more(_ track: MusicTrack) async -> [MusicTrack] {
+    func more(_ track: MusicTrack) async -> [MusicTrack] {
         var found: [MusicTrack] = []
         if let provider = try? metadata(track.providerID) {
             found = (try? await provider.recommendations(seedTrackIDs: [track.id], limit: 20)) ?? []

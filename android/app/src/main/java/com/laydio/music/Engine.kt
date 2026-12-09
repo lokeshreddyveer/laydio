@@ -20,6 +20,8 @@ data class Library(
 )
 data class Lyrics(val timed: List<Pair<Long, String>>, val plain: String?)
 data class Source(val id: String, val name: String, val enabled: Boolean)
+/** The engine's play queue after a move. [moved] is false when there was nothing to move to. */
+data class QueueState(val tracks: List<Entry>, val index: Int, val shuffle: Boolean, val repeat: String, val moved: Boolean)
 data class Stream(val url: String, val headers: Map<String, String>)
 
 /** Main-thread wrapper around [Native]. The engine's main-thread work runs only while pumped, so it is pumped while answers are due. */
@@ -106,6 +108,16 @@ object Engine {
     fun tracks(method: String, arguments: JSONObject, done: (List<Entry>?) -> Unit) = call(method, arguments) { json ->
         done(json?.let { JSONArray(it).objects().map { t -> entry("track", t) } })
     }
+
+    /** Every queue rule (order, shuffle, repeat, endless playback) is the shared engine's; this only asks and reads the answer. */
+    fun queue(method: String, arguments: JSONObject = JSONObject(), done: (QueueState?) -> Unit) = call("queue.$method", arguments) { json ->
+        done(json?.let {
+            val o = JSONObject(it)
+            QueueState(o.getJSONArray("tracks").objects().map { t -> entry("track", t) }, o.optInt("index", 0), o.getBoolean("shuffle"), o.getString("repeatMode"), o.getBoolean("moved"))
+        })
+    }
+
+    fun raw(tracks: List<Entry>) = JSONArray(tracks.map { JSONObject(it.raw) })
 
     fun lyrics(track: Entry, done: (Lyrics?) -> Unit) = call("lyrics", JSONObject().put("track", JSONObject(track.raw))) { json ->
         if (json == null || !json.startsWith("{")) return@call done(null)

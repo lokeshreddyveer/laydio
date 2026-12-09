@@ -8,6 +8,8 @@ import Foundation
     private(set) lazy var library = MusicLibrary(directory: URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Laydio", isDirectory: true))
     private lazy var resolver = MusicStreamResolver(registry: registry)
     private var started = false
+    /// The play queue: the same value logic the iPhone app plays from. Hosts only supply the audio.
+    var queue = MusicQueue()
 
     struct Source: Codable, Sendable { var id: String; var name: String; var enabled: Bool }
     struct SearchAnswer: Codable, Sendable { var tracks: [MusicTrack]; var failed: [String] }
