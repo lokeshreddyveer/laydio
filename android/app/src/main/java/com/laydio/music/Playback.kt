@@ -5,6 +5,7 @@ import android.content.Context
 import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
@@ -31,10 +32,19 @@ object Playback {
     /** "off", "all" or "one", as the engine's queue keeps it. */
     var repeat by mutableStateOf("off")
         private set
+    /** Where the queue came from (an album, a playlist), shown as "Playing from". */
+    var sourceName by mutableStateOf<String?>(null)
+        private set
     val current: Entry? get() = queue.getOrNull(index)
 
+    /** The playing position, ticked while the app is open so the progress lines redraw. */
+    var clock by mutableLongStateOf(0)
+        private set
     val position: Long get() = player?.currentPosition ?: 0
     val duration: Long get() = player?.duration?.coerceAtLeast(0) ?: 0
+    private val ticker = object : Runnable {
+        override fun run() { clock = position; android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(this, 400) }
+    }
 
     private var player: Player? = null
     private var connecting = false
@@ -54,7 +64,7 @@ object Playback {
         val future = MediaController.Builder(app, SessionToken(app, ComponentName(app, PlaybackService::class.java))).buildAsync()
         future.addListener({
             connecting = false
-            if (!future.isCancelled) player = future.get().also { it.addListener(listener); playing = it.isPlaying }
+            if (!future.isCancelled) { player = future.get().also { it.addListener(listener); playing = it.isPlaying }; ticker.run() }
         }, ContextCompat.getMainExecutor(app))
     }
 
@@ -78,7 +88,10 @@ object Playback {
     /** A change to the queue that leaves the current song playing. */
     private fun edit(method: String, arguments: JSONObject = JSONObject()) = Engine.queue(method, arguments) { it?.let(::apply) }
 
-    fun play(list: List<Entry>, at: Int) = move("play", JSONObject().put("tracks", Engine.raw(list)).put("index", at))
+    fun play(list: List<Entry>, at: Int, from: String? = null) {
+        sourceName = from
+        move("play", JSONObject().put("tracks", Engine.raw(list)).put("index", at).apply { from?.let { put("name", it) } })
+    }
 
     fun jump(at: Int) = move("jump", JSONObject().put("to", at))
 

@@ -7,6 +7,17 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.unit.sp
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import coil.compose.AsyncImage
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -36,7 +47,7 @@ fun MiniPlayer(track: Entry, open: () -> Unit) {
             PlayButton()
             IconButton(Playback::next) { Icon(Icons.Default.SkipNext, "Next", tint = Forge.text) }
         }
-        val fraction = if (Playback.duration > 0) (Playback.position.toFloat() / Playback.duration).coerceIn(0f, 1f) else 0f
+        val fraction = if (Playback.duration > 0) (Playback.clock.toFloat() / Playback.duration).coerceIn(0f, 1f) else 0f
         Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(fraction).height(2.dp).background(Forge.accent))
     }
 }
@@ -52,65 +63,125 @@ private fun time(ms: Long) = "%d:%02d".format(ms / 60_000, ms / 1_000 % 60)
 fun NowPlaying(close: () -> Unit) {
     val track = Playback.current ?: return
     BackHandler(onBack = close)
-    var pane by remember { mutableIntStateOf(0) }
-    var position by remember { mutableLongStateOf(0) }
+    var mode by remember { mutableIntStateOf(0) } // 0 artwork, 1 lyrics, 2 queue
     var dragging by remember { mutableStateOf<Float?>(null) }
     var lyrics by remember { mutableStateOf<Lyrics?>(null) }
     var loadingLyrics by remember { mutableStateOf(true) }
-    // Runs only while this screen is open.
-    LaunchedEffect(Unit) { while (true) { position = Playback.position; delay(300) } }
-    LaunchedEffect(track.key, pane == 1) {
-        if (pane != 1) return@LaunchedEffect
+    var menu by remember { mutableStateOf(false) }
+    val position = Playback.clock
+    LaunchedEffect(track.key, mode == 1) {
+        if (mode != 1) return@LaunchedEffect
         lyrics = null
         loadingLyrics = true
         Engine.lyrics(track) { if (Playback.current?.key == track.key) { lyrics = it; loadingLyrics = false } }
     }
-    Surface(Modifier.fillMaxSize(), color = Forge.background) {
-        Column(Modifier.safeDrawingPadding().padding(horizontal = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(close) { Icon(Icons.Default.KeyboardArrowDown, "Close") }
-                Spacer(Modifier.weight(1f))
-                IconButton({ Model.like(track) }) { Icon(if (Model.isLiked(track)) Icons.Default.Favorite else Icons.Default.FavoriteBorder, "Like") }
-                TrackMenu(track)
-            }
-            TabRow(pane, containerColor = Color.Transparent, contentColor = Forge.accent) {
-                listOf("Playing", "Lyrics", "Up next").forEachIndexed { i, name -> Tab(pane == i, { pane = i }, text = { Text(name, color = if (pane == i) Forge.text else Forge.secondary) }) }
-            }
-            Box(Modifier.weight(1f).fillMaxWidth().clipToBounds(), contentAlignment = Alignment.Center) {
-                when (pane) {
-                    0 -> BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Artwork(track.artwork, minOf(maxWidth, maxHeight) - 24.dp) }
-                    1 -> LyricsPane(lyrics, loadingLyrics, position)
-                    else -> LazyColumn(Modifier.fillMaxSize()) {
-                        itemsIndexed(Playback.queue) { i, entry ->
-                            ListItem(
-                                headlineContent = { Text(entry.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = if (i == Playback.index) FontWeight.Bold else null) },
-                                supportingContent = { Text(entry.subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                modifier = Modifier.clickable { Playback.jump(i) },
-                            )
-                        }
+    Box(Modifier.fillMaxSize().background(Color(0xFF050506))) {
+        // The cover's own light, soft behind everything, as on iPhone.
+        track.artwork?.let { AsyncImage(it, null, Modifier.fillMaxSize().blur(90.dp).alpha(0.45f), contentScale = ContentScale.Crop) }
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.25f), Color.Black.copy(alpha = 0.7f)))))
+        Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 24.dp)) {
+            Row(Modifier.fillMaxWidth().height(52.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(close) { Icon(Icons.Default.KeyboardArrowDown, "Close Now Playing", tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(30.dp)) }
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("PLAYING FROM", fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.1.sp, color = Color.White.copy(alpha = 0.55f))
+                    Text(Playback.sourceName ?: track.subtitle, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color.White.copy(alpha = 0.9f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Box {
+                    IconButton({ menu = true }) { Icon(Icons.Default.MoreHoriz, "More player actions", tint = Color.White.copy(alpha = 0.85f)) }
+                    DropdownMenu(menu, { menu = false }, containerColor = Forge.elevated) {
+                        DropdownMenuItem({ Text("Play next") }, { Playback.playNext(track); menu = false })
+                        DropdownMenuItem({ Text("Add to queue") }, { Playback.addToQueue(track); menu = false })
+                        DropdownMenuItem({ Text(if (Model.isLiked(track)) "Remove from Liked" else "Like") }, { Model.like(track); menu = false })
                     }
                 }
             }
-            Text(track.title, style = Forge.pageTitle, color = Forge.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 12.dp))
-            Text(Playback.message ?: track.subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis, color = Forge.secondary, style = Forge.rowSub)
-            val length = Playback.duration.coerceAtLeast(1)
-            Slider(
-                colors = SliderDefaults.colors(thumbColor = Forge.text, activeTrackColor = Forge.accent, inactiveTrackColor = Forge.lineStrong),
-                value = dragging ?: (position.toFloat() / length).coerceIn(0f, 1f),
-                onValueChange = { dragging = it },
-                onValueChangeFinished = { dragging?.let { Playback.seek((it * length).toLong()) }; dragging = null },
-            )
-            Row(Modifier.fillMaxWidth()) {
-                Text(time(position), style = MaterialTheme.typography.labelSmall)
-                Spacer(Modifier.weight(1f))
-                Text(time(Playback.duration), style = MaterialTheme.typography.labelSmall)
+            if (mode == 0) {
+                Box(Modifier.weight(1f).fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+                    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Artwork(track.artwork, minOf(maxWidth, maxHeight)) }
+                }
+            } else {
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Color.White.copy(alpha = 0.09f)).clickable { mode = 0 }.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Artwork(track.artwork, 52.dp)
+                    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                        Text(track.title, fontWeight = FontWeight.ExtraBold, fontSize = 17.sp, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(track.subtitle, fontSize = 14.sp, color = Color.White.copy(alpha = 0.65f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Heart(track)
+                }
+                Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
+                    if (mode == 1) LyricsPane(lyrics, loadingLyrics, position) else QueuePane()
+                }
             }
-            Row(Modifier.fillMaxWidth().padding(bottom = 16.dp), Arrangement.SpaceEvenly, Alignment.CenterVertically) {
-                IconButton(Playback::toggleShuffle) { Icon(Icons.Default.Shuffle, "Shuffle", tint = if (Playback.shuffle) Forge.accent else Forge.text) }
-                IconButton(Playback::previous) { Icon(Icons.Default.SkipPrevious, "Previous") }
-                PlayButton()
-                IconButton(Playback::next) { Icon(Icons.Default.SkipNext, "Next") }
-                IconButton(Playback::cycleRepeat) { Icon(if (Playback.repeat == "one") Icons.Default.RepeatOne else Icons.Default.Repeat, "Repeat", tint = if (Playback.repeat == "off") Forge.text else Forge.accent) }
+            if (mode == 0) {
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(track.title, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(Playback.message ?: track.subtitle, fontSize = 17.sp, fontWeight = FontWeight.Medium, color = Color.White.copy(alpha = 0.72f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Heart(track)
+                }
+            }
+            val length = Playback.duration.coerceAtLeast(1)
+            val fraction = dragging ?: (position.toFloat() / length).coerceIn(0f, 1f)
+            BoxWithConstraints(Modifier.fillMaxWidth().height(28.dp).padding(top = 6.dp)
+                .pointerInput(length) {
+                    detectTapGestures { Playback.seek((it.x / size.width * length).toLong()) }
+                }
+                .pointerInput(length) {
+                    detectHorizontalDragGestures(
+                        onDragStart = { dragging = (it.x / size.width).coerceIn(0f, 1f) },
+                        onDragEnd = { dragging?.let { f -> Playback.seek((f * length).toLong()) }; dragging = null },
+                        onDragCancel = { dragging = null },
+                    ) { change, _ -> dragging = (change.position.x / size.width).coerceIn(0f, 1f) }
+                }, contentAlignment = Alignment.CenterStart) {
+                val h = if (dragging != null) 10.dp else 5.dp
+                Box(Modifier.fillMaxWidth().height(h).clip(CircleShape).background(Color.White.copy(alpha = 0.18f)))
+                Box(Modifier.fillMaxWidth(fraction).height(h).clip(CircleShape).background(if (dragging != null) Forge.accent else Color.White.copy(alpha = 0.85f)))
+            }
+            Row(Modifier.fillMaxWidth()) {
+                Text(time((fraction * length).toLong()), fontSize = 12.sp, color = Color.White.copy(alpha = 0.6f))
+                Spacer(Modifier.weight(1f))
+                Text(time(Playback.duration), fontSize = 12.sp, color = Color.White.copy(alpha = 0.6f))
+            }
+            Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                IconButton(Playback::toggleShuffle) { Icon(Icons.Default.Shuffle, "Shuffle", tint = if (Playback.shuffle) Forge.accent else Color.White) }
+                IconButton(Playback::previous, Modifier.size(56.dp)) { Icon(Icons.Default.SkipPrevious, "Previous", tint = Color.White, modifier = Modifier.size(40.dp)) }
+                IconButton(Playback::toggle, Modifier.size(76.dp)) { Icon(if (Playback.playing) Icons.Default.Pause else Icons.Default.PlayArrow, if (Playback.playing) "Pause" else "Play", tint = Color.White, modifier = Modifier.size(56.dp)) }
+                IconButton(Playback::next, Modifier.size(56.dp)) { Icon(Icons.Default.SkipNext, "Next", tint = Color.White, modifier = Modifier.size(40.dp)) }
+                IconButton(Playback::cycleRepeat) { Icon(if (Playback.repeat == "one") Icons.Default.RepeatOne else Icons.Default.Repeat, "Repeat", tint = if (Playback.repeat == "off") Color.White else Forge.accent) }
+            }
+            Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                ModeButton(Icons.Default.FormatQuote, "Lyrics", mode == 1) { mode = if (mode == 1) 0 else 1 }
+                ModeButton(Icons.AutoMirrored.Filled.QueueMusic, "Queue", mode == 2) { mode = if (mode == 2) 0 else 2 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Heart(track: Entry) {
+    val liked = Model.isLiked(track)
+    IconButton({ Model.like(track) }) { Icon(if (liked) Icons.Default.Favorite else Icons.Default.FavoriteBorder, "Like", tint = if (liked) Forge.accent else Color.White) }
+}
+
+@Composable
+private fun ModeButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, on: Boolean, click: () -> Unit) {
+    IconButton(click, Modifier.size(48.dp).clip(RoundedCornerShape(14.dp)).background(if (on) Color.White.copy(alpha = 0.16f) else Color.Transparent)) {
+        Icon(icon, label, tint = Color.White.copy(alpha = if (on) 1f else 0.75f))
+    }
+}
+
+@Composable
+private fun QueuePane() {
+    val state = rememberLazyListState(Playback.index)
+    LazyColumn(Modifier.fillMaxSize(), state) {
+        itemsIndexed(Playback.queue) { i, entry ->
+            Row(Modifier.fillMaxWidth().clickable { Playback.jump(i) }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Artwork(entry.artwork, 46.dp)
+                Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                    Text(entry.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold, color = if (i == Playback.index) Forge.accent else Color.White.copy(alpha = if (i < Playback.index) 0.5f else 1f))
+                    Text(entry.subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 13.sp, color = Color.White.copy(alpha = 0.6f))
+                }
             }
         }
     }
@@ -131,7 +202,7 @@ private fun LyricsPane(lyrics: Lyrics?, loading: Boolean, position: Long) {
                 Modifier.fillMaxWidth().clickable(enabled = at >= 0) { Playback.seek(at) }.padding(vertical = 6.dp),
                 textAlign = TextAlign.Center,
                 style = if (i == now) Forge.sectionTitle else MaterialTheme.typography.titleMedium,
-                color = if (now < 0 || i == now) Forge.text else Forge.tertiary,
+                color = if (now < 0 || i == now) Color.White else Color.White.copy(alpha = 0.4f),
             )
         }
     }

@@ -132,7 +132,7 @@ private fun open(list: List<Entry>, at: Int) {
     val entry = list[at]
     if (entry.kind != "track") return Model.open(entry)
     val songs = list.filter { it.kind == "track" }
-    Playback.play(songs, songs.indexOf(entry))
+    Playback.play(songs, songs.indexOf(entry), Model.pages.lastOrNull()?.entry?.title)
 }
 
 @Composable
