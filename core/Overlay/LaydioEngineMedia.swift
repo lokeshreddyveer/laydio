@@ -41,6 +41,13 @@ extension LaydioEngine {
                                                 artwork: ($0.artwork ?? feed.artwork)?.absoluteString,
                                                 published: $0.published.map { Int64($0.timeIntervalSince1970 * 1000) }, seconds: $0.duration.map(Int.init))
                               })
+        case "explore.chart":
+            // A source's own ranked list for a place: Apple's charts unless another source is named. The same fetchers the iPhone's Explore uses.
+            let region = (a.name ?? "us").lowercased()
+            let type = ExploreChartType(rawValue: a.mode ?? "songs") ?? .songs
+            let plan = ExploreSourcePlan(providerID: a.id ?? ITunesChartsDiscoveryProvider.id, region: region, languageMode: .none, type: type, window: nil,
+                                         genre: nil, genreNotApplied: false, limit: 50, scope: .region(region))
+            return try await ExploreLiveFetcher().rows(for: plan).map(item)
         default: throw MusicError.unsupported(method)
         }
     }

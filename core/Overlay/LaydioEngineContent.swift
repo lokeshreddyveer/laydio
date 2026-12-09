@@ -48,7 +48,7 @@ extension LaydioEngine {
         case "lyrics": return await lyrics(try need(a.track))
         case "more": return await more(try need(a.track))
         case _ where method.hasPrefix("queue."): return await queueCall(method, a)
-        case _ where method.hasPrefix("radio.") || method.hasPrefix("podcast."): return try await mediaCall(method, a)
+        case _ where method.hasPrefix("radio.") || method.hasPrefix("podcast.") || method.hasPrefix("explore."): return try await mediaCall(method, a)
         default: throw MusicError.unsupported(method)
         }
         // Every library method answers with the whole library, saved before it is reported.
@@ -68,7 +68,7 @@ extension LaydioEngine {
         try need(registry.metadata.first { $0.id == id })
     }
 
-    private func item(_ entry: MusicBrowseItem) -> Item {
+    func item(_ entry: MusicBrowseItem) -> Item {
         switch entry {
         case .track(let t): Item(kind: "track", track: t)
         case .album(let a): Item(kind: "album", album: a)

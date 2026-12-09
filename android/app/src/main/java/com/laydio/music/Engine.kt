@@ -109,6 +109,11 @@ object Engine {
         } })
     }
 
+    /** A mixed list of songs, albums, artists or playlists, as a chart gives it. */
+    fun items(method: String, arguments: JSONObject, done: (List<Entry>?) -> Unit) = call(method, arguments) { json ->
+        done(json?.let { JSONArray(it).objects().map { i -> i.getString("kind").let { k -> entry(k, i.getJSONObject(k)) } } })
+    }
+
     fun tracks(method: String, arguments: JSONObject, done: (List<Entry>?) -> Unit) = call(method, arguments) { json ->
         done(json?.let { JSONArray(it).objects().map { t -> entry("track", t) } })
     }

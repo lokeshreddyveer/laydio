@@ -32,9 +32,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 
-private enum class Place { Listen, Radio, Podcasts, Library, Search, Sources }
+private enum class Place { Listen, Explore, Radio, Podcasts, Library, Search, Sources }
 
-private val tabs = listOf(Place.Listen to ("Listen Now" to Icons.Default.PlayCircle), Place.Radio to ("Radio" to Icons.Default.Sensors), Place.Podcasts to ("Podcasts" to Icons.Default.Mic), Place.Library to ("Your Library" to Icons.Default.LibraryMusic))
+private val tabs = listOf(Place.Listen to ("Listen Now" to Icons.Default.PlayCircle), Place.Explore to ("Explore" to Icons.Default.Explore), Place.Radio to ("Radio" to Icons.Default.Sensors), Place.Podcasts to ("Podcasts" to Icons.Default.Mic), Place.Library to ("Your Library" to Icons.Default.LibraryMusic))
 
 @Composable
 fun App() {
@@ -52,7 +52,7 @@ fun App() {
             Row(Modifier.fillMaxWidth().padding(start = if (deep) 4.dp else 20.dp, end = 8.dp, top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (deep) IconButton({ back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Forge.text) }
                 Text(
-                    when { deep -> ""; place == Place.Listen -> "Listen Now"; place == Place.Radio -> "Radio"; place == Place.Podcasts -> "Podcasts"; place == Place.Library -> "Your Library"; place == Place.Search -> "Search"; else -> "Sources" },
+                    when { deep -> ""; place == Place.Listen -> "Listen Now"; place == Place.Explore -> "Explore"; place == Place.Radio -> "Radio"; place == Place.Podcasts -> "Podcasts"; place == Place.Library -> "Your Library"; place == Place.Search -> "Search"; else -> "Sources" },
                     Modifier.weight(1f), style = Forge.pageTitle, color = Forge.text, maxLines = 1,
                 )
                 if (!deep && place != Place.Search) IconButton({ place = Place.Search }) { Icon(Icons.Default.Search, "Search", tint = Forge.text) }
@@ -68,6 +68,7 @@ fun App() {
                 when {
                     page != null -> PageScreen(page)
                     show != null -> ShowScreen(show)
+                    place == Place.Explore -> ExploreScreen { Model.query = it; Model.search(); place = Place.Search }
                     place == Place.Radio -> RadioScreen()
                     place == Place.Podcasts -> PodcastsScreen()
                     place == Place.Listen -> HomeScreen()
@@ -116,9 +117,10 @@ fun Artwork(url: String?, size: Dp = 48.dp, round: Boolean = false) {
 
 /** A song row plays its list; any other row opens its page. Cover, title and artist, a heart and the menu, as on iPhone. */
 @Composable
-fun EntryRow(list: List<Entry>, at: Int) {
+fun EntryRow(list: List<Entry>, at: Int, rank: Int? = null) {
     val entry = list[at]
     Row(Modifier.fillMaxWidth().clickable { open(list, at) }.padding(start = 20.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (rank != null) Text(rank.toString(), Modifier.width(30.dp), color = Forge.secondary, fontWeight = FontWeight.SemiBold)
         Artwork(entry.artwork, 54.dp, round = entry.kind == "artist")
         Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
             Text(entry.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = Forge.rowTitle, color = Forge.text)
