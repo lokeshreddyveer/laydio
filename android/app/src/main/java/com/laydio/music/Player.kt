@@ -82,11 +82,12 @@ fun NowPlaying(close: () -> Unit) {
         Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 24.dp)) {
             Row(Modifier.fillMaxWidth().height(52.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(close) { Icon(Icons.Default.KeyboardArrowDown, "Close Now Playing", tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(30.dp)) }
+                if (track.kind != "track") Spacer(Modifier.size(48.dp))
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("PLAYING FROM", fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.1.sp, color = Color.White.copy(alpha = 0.55f))
                     Text(Playback.sourceName ?: track.subtitle, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color.White.copy(alpha = 0.9f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                Box {
+                if (track.kind == "track") Box {
                     IconButton({ menu = true }) { Icon(Icons.Default.MoreHoriz, "More player actions", tint = Color.White.copy(alpha = 0.85f)) }
                     DropdownMenu(menu, { menu = false }, containerColor = Forge.elevated) {
                         DropdownMenuItem({ Text("Play next") }, { Playback.playNext(track); menu = false })
@@ -118,7 +119,7 @@ fun NowPlaying(close: () -> Unit) {
                         Text(track.title, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Text(Playback.message ?: track.subtitle, fontSize = 17.sp, fontWeight = FontWeight.Medium, color = Color.White.copy(alpha = 0.72f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    Heart(track)
+                    if (track.kind == "track") Heart(track)
                 }
             }
             val length = Playback.duration.coerceAtLeast(1)
@@ -150,7 +151,7 @@ fun NowPlaying(close: () -> Unit) {
                 IconButton(Playback::next, Modifier.size(56.dp)) { Icon(Icons.Default.SkipNext, "Next", tint = Color.White, modifier = Modifier.size(40.dp)) }
                 IconButton(Playback::cycleRepeat) { Icon(if (Playback.repeat == "one") Icons.Default.RepeatOne else Icons.Default.Repeat, "Repeat", tint = if (Playback.repeat == "off") Color.White else Forge.accent) }
             }
-            Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+            if (track.kind == "track") Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                 ModeButton(Icons.Default.FormatQuote, "Lyrics", mode == 1) { mode = if (mode == 1) 0 else 1 }
                 ModeButton(Icons.AutoMirrored.Filled.QueueMusic, "Queue", mode == 2) { mode = if (mode == 2) 0 else 2 }
             }

@@ -22,6 +22,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.layout.ContentScale
@@ -139,6 +141,7 @@ fun EntryRow(list: List<Entry>, at: Int, rank: Int? = null) {
 private fun open(list: List<Entry>, at: Int) {
     val entry = list[at]
     if (entry.kind != "track") return Model.open(entry)
+    if (Model.searched) Model.remember(Model.query)
     val songs = list.filter { it.kind == "track" }
     Playback.play(songs, songs.indexOf(entry), Model.pages.lastOrNull()?.entry?.title)
 }
@@ -212,20 +215,50 @@ fun HomeScreen() {
 @Composable
 fun SearchScreen() {
     val focus = LocalFocusManager.current
+    val requester = remember { androidx.compose.ui.focus.FocusRequester() }
+    LaunchedEffect(Unit) { if (Model.query.isEmpty()) requester.requestFocus() }
+    // Searches as the person types, once they pause.
+    LaunchedEffect(Model.query) {
+        if (Model.query.trim().length < 2) return@LaunchedEffect
+        kotlinx.coroutines.delay(450)
+        Model.search()
+    }
     Column {
-        OutlinedTextField(
+        androidx.compose.foundation.text.BasicTextField(
             value = Model.query,
             onValueChange = { Model.query = it },
-            placeholder = { Text("Songs, artists, albums") },
             singleLine = true,
-            shape = RoundedCornerShape(28.dp),
+            textStyle = androidx.compose.ui.text.TextStyle(color = Forge.text, fontSize = 17.sp),
+            cursorBrush = androidx.compose.ui.graphics.SolidColor(Forge.accent),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { focus.clearFocus(); Model.search() }),
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            keyboardActions = KeyboardActions(onSearch = { focus.clearFocus(); Model.search(); Model.remember(Model.query) }),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp).focusRequester(requester),
+            decorationBox = { inner ->
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Forge.elevated).padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Search, null, tint = Forge.secondary)
+                    Box(Modifier.weight(1f).padding(start = 10.dp)) {
+                        if (Model.query.isEmpty()) Text("Songs, artists, albums", color = Forge.secondary, fontSize = 17.sp)
+                        inner()
+                    }
+                    if (Model.query.isNotEmpty()) IconButton({ Model.query = ""; Model.results = emptyList(); Model.extras = emptyList(); Model.searched = false }, Modifier.size(24.dp)) { Icon(Icons.Default.Close, "Clear", tint = Forge.secondary) }
+                }
+            },
         )
         if (Model.searching) Loading()
+        if (Model.query.isBlank() && Model.recentSearches.isNotEmpty()) {
+            LazyColumn(Modifier.fillMaxSize()) {
+                item { Text("Recent searches", Modifier.padding(20.dp, 16.dp, 20.dp, 8.dp), style = Forge.sectionTitle, color = Forge.text) }
+                items(Model.recentSearches) { r ->
+                    Row(Modifier.fillMaxWidth().clickable { Model.query = r; Model.search() }.padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.History, null, tint = Forge.secondary)
+                        Text(r, Modifier.weight(1f).padding(start = 14.dp), color = Forge.text, style = Forge.rowTitle)
+                        Icon(Icons.Default.NorthWest, null, tint = Forge.tertiary)
+                    }
+                }
+            }
+        }
         if (Model.searched && !Model.searching && Model.results.isEmpty() && Model.extras.isEmpty()) {
-            Text("Nothing found. Check your connection and sources.", Modifier.padding(24.dp))
+            Text("Nothing found. Check your connection and sources.", Modifier.padding(24.dp), color = Forge.secondary)
         }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 170.dp)) {
             Model.extras.forEach { header(it.title); item { Shelf(it.items) } }
@@ -243,68 +276,114 @@ fun PageScreen(page: Page) {
     val kept = (Model.library.albums + Model.library.artists).any { it.key == entry.key }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 170.dp)) {
         item {
-            Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Artwork(entry.artwork, 180.dp, entry.kind == "artist")
-                Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button({ Playback.play(songs, 0) }, enabled = songs.isNotEmpty()) { Text("Play") }
-                    OutlinedButton({ Playback.play(songs.shuffled(), 0) }, enabled = songs.isNotEmpty()) { Text("Shuffle") }
-                    if (entry.kind == "album") OutlinedButton({ Model.keep(entry) }) { Text(if (kept) "Saved" else "Save") }
-                    if (entry.kind == "artist") OutlinedButton({ Model.keep(entry) }) { Text(if (kept) "Following" else "Follow") }
+            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Artwork(entry.artwork, 240.dp, entry.kind == "artist")
+                Text(entry.title, Modifier.padding(top = 16.dp), style = Forge.pageTitle, color = Forge.text, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                Text(listOfNotNull(entry.subtitle.ifEmpty { null }, if (songs.isNotEmpty()) "${songs.size} songs" else null).joinToString(" · "), color = Forge.secondary, style = Forge.rowSub)
+                Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Button({ Playback.play(songs, 0, entry.title) }, enabled = songs.isNotEmpty(), colors = ButtonDefaults.buttonColors(containerColor = Forge.accent, contentColor = Color.Black), shape = CircleShape) {
+                        Icon(Icons.Default.PlayArrow, null); Text("Play", fontWeight = FontWeight.Bold)
+                    }
+                    Button({ Playback.play(songs.shuffled(), 0, entry.title) }, enabled = songs.isNotEmpty(), colors = ButtonDefaults.buttonColors(containerColor = Forge.elevated, contentColor = Forge.text), shape = CircleShape) {
+                        Icon(Icons.Default.Shuffle, null); Text("Shuffle", fontWeight = FontWeight.Bold)
+                    }
+                    if (entry.kind == "album" || entry.kind == "artist") IconButton({ Model.keep(entry) }) {
+                        Icon(if (kept) Icons.Default.Check else Icons.Default.Add, if (entry.kind == "artist") "Follow" else "Save", tint = if (kept) Forge.accent else Forge.text)
+                    }
                 }
-                if (page.failed) Text("This page would not load.", Modifier.padding(top = 12.dp))
+                if (!page.failed && songs.isEmpty() && entry.kind != "artist") Text("No songs on this page.", Modifier.padding(top = 12.dp), color = Forge.secondary)
+                if (page.failed) Text("This page would not load.", Modifier.padding(top = 12.dp), color = Forge.secondary)
             }
         }
         sections.forEach { section ->
             header(section.title)
-            if (section.items.all { it.kind == "track" }) itemsIndexed(section.items) { i, _ -> EntryRow(section.items, i) }
+            if (section.items.all { it.kind == "track" }) itemsIndexed(section.items) { i, _ -> EntryRow(section.items, i, rank = if (entry.kind == "album") i + 1 else null) }
             else item { Shelf(section.items) }
         }
     }
 }
 
+private val libraryTabs = listOf("Playlists", "Songs", "Albums", "Artists", "Recently played")
+
 @Composable
 fun LibraryScreen() {
     val library = Model.library
     var naming by remember { mutableStateOf(false) }
+    var tab by remember { mutableIntStateOf(0) }
     var openList by remember { mutableStateOf<String?>(null) }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 170.dp)) {
-        item { TextButton({ naming = true }, Modifier.padding(horizontal = 8.dp)) { Text("New playlist") } }
-        items(library.playlists, key = { it.id }) { playlist ->
-            val shown = openList == playlist.id
-            Column {
-                ListItem(
-                    headlineContent = { Text(playlist.name) },
-                    supportingContent = { Text("${playlist.tracks.size} songs") },
-                    leadingContent = { Artwork(playlist.tracks.firstOrNull()?.artwork) },
-                    trailingContent = { if (shown) IconButton({ Model.delete(playlist) }) { Icon(Icons.Default.Delete, "Delete playlist") } },
-                    modifier = Modifier.clickable { openList = if (shown) null else playlist.id },
-                )
-                if (shown) playlist.tracks.indices.forEach { EntryRow(playlist.tracks, it) }
+    Column {
+        LazyRow(contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            itemsIndexed(libraryTabs) { i, name ->
+                Text(name, Modifier.clip(RoundedCornerShape(20.dp)).background(if (tab == i) Forge.accent else Forge.elevated).clickable { tab = i }.padding(horizontal = 14.dp, vertical = 8.dp),
+                    color = if (tab == i) Color.Black else Forge.text, fontWeight = FontWeight.SemiBold)
             }
         }
-        if (library.liked.isNotEmpty()) {
-            header("Liked songs")
-            itemsIndexed(library.liked) { i, _ -> EntryRow(library.liked, i) }
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 170.dp)) {
+            when (tab) {
+                0 -> {
+                    item {
+                        Row(Modifier.fillMaxWidth().clickable { naming = true }.padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(54.dp).clip(RoundedCornerShape(8.dp)).background(Forge.elevated), contentAlignment = Alignment.Center) { Icon(Icons.Default.Add, null, tint = Forge.accent) }
+                            Text("New playlist", Modifier.padding(start = 14.dp), style = Forge.rowTitle, color = Forge.accent)
+                        }
+                    }
+                    items(library.playlists, key = { it.id }) { playlist ->
+                        val shown = openList == playlist.id
+                        Column {
+                            Row(Modifier.fillMaxWidth().clickable { openList = if (shown) null else playlist.id }.padding(start = 20.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Artwork(playlist.tracks.firstOrNull()?.artwork, 54.dp)
+                                Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+                                    Text(playlist.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = Forge.rowTitle, color = Forge.text)
+                                    Text("${playlist.tracks.size} songs", style = Forge.rowSub, color = Forge.secondary)
+                                }
+                                if (shown) IconButton({ Playback.play(playlist.tracks, 0, playlist.name) }) { Icon(Icons.Default.PlayArrow, "Play", tint = Forge.accent) }
+                                if (shown) IconButton({ Model.delete(playlist) }) { Icon(Icons.Default.Delete, "Delete playlist", tint = Forge.text) }
+                            }
+                            if (shown) playlist.tracks.indices.forEach { i -> EntryRow(playlist.tracks, i) }
+                        }
+                    }
+                    if (library.playlists.isEmpty()) item { Text("Playlists you make appear here.", Modifier.padding(24.dp), color = Forge.secondary) }
+                }
+                1 -> {
+                    if (library.liked.isEmpty()) item { Text("Songs you like appear here.", Modifier.padding(24.dp), color = Forge.secondary) }
+                    itemsIndexed(library.liked) { i, _ -> EntryRow(library.liked, i) }
+                }
+                2 -> grid(library.albums, "Albums you save appear here.")
+                3 -> grid(library.artists, "Artists you follow appear here.")
+                else -> {
+                    if (library.recent.isEmpty()) item { Text("Songs you play appear here.", Modifier.padding(24.dp), color = Forge.secondary) }
+                    itemsIndexed(library.recent) { i, _ -> EntryRow(library.recent, i) }
+                }
+            }
         }
-        if (library.albums.isNotEmpty()) { header("Albums"); item { Shelf(library.albums) } }
-        if (library.artists.isNotEmpty()) { header("Artists"); item { Shelf(library.artists) } }
-        if (library.recent.isNotEmpty()) {
-            header("Recently played")
-            itemsIndexed(library.recent) { i, _ -> EntryRow(library.recent, i) }
-        }
-        if (library == Library()) item { Text("Songs you like and playlists you make appear here.", Modifier.padding(24.dp)) }
     }
     if (naming) NameDialog({ naming = false }) { Model.newPlaylist(it, null) }
+}
+
+private fun LazyListScope.grid(list: List<Entry>, empty: String) {
+    if (list.isEmpty()) item { Text(empty, Modifier.padding(24.dp), color = Forge.secondary) }
+    items(list.chunked(2)) { pair ->
+        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            pair.forEach { e ->
+                Column(Modifier.weight(1f).clickable { Model.open(e) }) {
+                    BoxWithConstraints { Artwork(e.artwork, maxWidth, e.kind == "artist") }
+                    Text(e.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = Forge.rowTitle, color = Forge.text, modifier = Modifier.padding(top = 8.dp))
+                    Text(e.subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis, style = Forge.rowSub, color = Forge.secondary)
+                }
+            }
+            if (pair.size == 1) Spacer(Modifier.weight(1f))
+        }
+    }
 }
 
 @Composable
 fun SourcesScreen() {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 170.dp)) {
         items(Model.sources) { source ->
-            ListItem(
-                headlineContent = { Text(source.name) },
-                trailingContent = { Switch(source.enabled, { Model.setSource(source.id, it) }) },
-            )
+            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(source.name, Modifier.weight(1f), style = Forge.rowTitle, color = Forge.text)
+                Switch(source.enabled, { Model.setSource(source.id, it) }, colors = SwitchDefaults.colors(checkedTrackColor = Forge.accent, checkedThumbColor = Color.Black))
+            }
         }
     }
 }

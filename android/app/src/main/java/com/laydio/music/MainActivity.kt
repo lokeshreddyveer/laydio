@@ -19,6 +19,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge(statusBarStyle = androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT), navigationBarStyle = androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
         Engine.start(applicationContext)
         Playback.connect(applicationContext)
+        Model.init(applicationContext)
         Model.refresh()
         setContent {
             LaydioTheme { App() }
@@ -34,6 +35,21 @@ class Page(val entry: Entry) {
 
 /** Screen state. */
 object Model {
+    var recentSearches by mutableStateOf<List<String>>(emptyList())
+    private var prefs: android.content.SharedPreferences? = null
+
+    fun init(context: android.content.Context) {
+        prefs = context.getSharedPreferences("laydio", android.content.Context.MODE_PRIVATE)
+        recentSearches = prefs?.getString("recent", "")?.split("\n")?.filter { it.isNotBlank() } ?: emptyList()
+    }
+
+    fun remember(text: String) {
+        val t = text.trim()
+        if (t.isEmpty()) return
+        recentSearches = (listOf(t) + recentSearches.filter { !it.equals(t, true) }).take(10)
+        prefs?.edit()?.putString("recent", recentSearches.joinToString("\n"))?.apply()
+    }
+
     var query by mutableStateOf("")
     var results by mutableStateOf<List<Entry>>(emptyList())
     var extras by mutableStateOf<List<Section>>(emptyList())
