@@ -86,6 +86,7 @@ object Model {
     fun open(entry: Entry) {
         val page = Page(entry)
         pages.add(page)
+        if (entry.kind == "mix") { page.sections = listOf(Section("", Engine.mixTracks(entry.raw))); return }
         val arguments = JSONObject().put(entry.kind, JSONObject(entry.raw))
         if (entry.kind == "artist") {
             Engine.sections("artist", arguments) { page.sections = it.orEmpty(); page.failed = it == null }

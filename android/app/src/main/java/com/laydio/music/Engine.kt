@@ -156,12 +156,16 @@ object Engine {
         done(Lyrics(timed, o.optString("plain").ifEmpty { null }))
     }
 
+    /** The songs inside a mix card, as the engine packed them. */
+    fun mixTracks(raw: String): List<Entry> = JSONObject(raw).getJSONArray("tracks").objects().map { entry("track", it) }
+
     private fun entry(kind: String, o: JSONObject): Entry {
         val artists = o.optJSONArray("artists")?.objects()?.joinToString(", ") { it.optString("name") } ?: ""
         val subtitle = when (kind) {
             "track" -> artists
             "album" -> artists.ifEmpty { "Album" }
             "playlist" -> o.optString("owner").ifEmpty { "Playlist" }
+            "mix" -> o.optString("subtitle").ifEmpty { "Mix" }
             else -> "Artist"
         }
         return Entry(

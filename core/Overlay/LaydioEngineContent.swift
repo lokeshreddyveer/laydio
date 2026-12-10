@@ -22,6 +22,11 @@ extension LaydioEngine {
     struct Item: Encodable, Sendable {
         var kind: String
         var track: MusicTrack? = nil, album: MusicAlbum? = nil, artist: MusicArtist? = nil, playlist: MusicPlaylist? = nil
+        var mix: Mix? = nil
+    }
+    /// A set of songs picked for the listener (a mix, or one of their own playlists): tapping it plays the songs.
+    struct Mix: Encodable, Sendable {
+        var providerID = "mix", id: String, title: String, subtitle: String, thumbnails: [MusicThumbnail], tracks: [MusicTrack]
     }
     struct Section: Encodable, Sendable { var title: String; var items: [Item] }
 
@@ -77,21 +82,54 @@ extension LaydioEngine {
         }
     }
 
+    /// The shared Listen Now engine (`HomeEngine`) composes the shelves from the listener's own plays, likes, follows and playlists; the sources'
+    /// own shelves follow, as on iPhone for a listener with little history.
     private func home() async -> [Section] {
+        var out: [Section] = []
+        var signals = HomeSignals()
+        signals.history = library.history
+        signals.allHistory = library.history
+        signals.liked = library.liked
+        signals.followed = library.followedArtists
+        signals.playlists = library.playlists
+        var ctx = HomeContext()
+        ctx.seed = UInt64.random(in: 1...UInt64.max)
+        let (input, context) = (signals, ctx)
+        let feed = await Task.detached { HomeEngine.compose(input, ctx: context) }.value
+        func mapped(_ h: HomeItem) -> Item? {
+            switch h.kind {
+            case .track: return h.track.map { Item(kind: "track", track: $0) }
+            case .album: return h.album.map { Item(kind: "album", album: $0) }
+            case .artist: return h.artist.map { Item(kind: "artist", artist: $0) }
+            case .playlist:
+                if let id = h.localPlaylistID, let list = library.playlists.first(where: { $0.id == id }), !list.tracks.isEmpty {
+                    return Item(kind: "mix", mix: Mix(id: id.uuidString, title: h.title, subtitle: h.subtitle, thumbnails: h.thumbnails, tracks: list.tracks))
+                }
+                return h.playlist.map { Item(kind: "playlist", playlist: $0) }
+            case .mix:
+                return h.mixTracks.isEmpty ? nil : Item(kind: "mix", mix: Mix(id: h.id, title: h.title, subtitle: h.subtitle, thumbnails: h.thumbnails, tracks: h.mixTracks))
+            case .entity: return nil
+            }
+        }
+        if !feed.continueItems.isEmpty { out.append(Section(title: "Continue listening", items: feed.continueItems.compactMap(mapped))) }
+        if let hero = feed.hero, let item = mapped(hero.item) { out.append(Section(title: hero.reason.isEmpty ? "Picked for you" : hero.reason, items: [item])) }
+        for section in feed.sections {
+            let items = section.items.compactMap(mapped)
+            if !items.isEmpty { out.append(Section(title: section.title, items: Array(items.prefix(24)))) }
+        }
         let providers = registry.metadata
         var found = [String: [MusicBrowseSection]]()
         await withTaskGroup(of: (String, [MusicBrowseSection]).self) { group in
             for provider in providers { group.addTask { (provider.id, (try? await provider.featured()) ?? []) } }
             for await (id, sections) in group { found[id] = sections }
         }
-        var out: [Section] = []
-        if !library.recent.isEmpty { out.append(Section(title: "Recently played", items: library.recent.prefix(20).map { Item(kind: "track", track: $0) })) }
+        if feed.sections.isEmpty, !library.recent.isEmpty { out.append(Section(title: "Recently played", items: library.recent.prefix(20).map { Item(kind: "track", track: $0) })) }
         for provider in providers {
             for section in found[provider.id] ?? [] where !section.items.isEmpty {
                 out.append(Section(title: "\(section.title) · \(provider.info.name)", items: section.items.prefix(20).map(item)))
             }
         }
-        return out
+        return out.filter { !$0.items.isEmpty }
     }
 
     /// Albums and artists that match, to go with the songs from `search`.
