@@ -100,18 +100,49 @@ private fun Chart(region: String, name: String, onRegion: (String) -> Unit) {
     }
 }
 
+private fun categoryTitle(raw: String) = when (raw) {
+    "editorial" -> "Editorial"; "genres" -> "Genres"; "languages" -> "Languages"; "moods" -> "Moods"; "activities" -> "Activities"; "eras" -> "Eras"
+    "cultures" -> "Cultures"; "soundtracks" -> "Soundtracks"; "classicalTraditional" -> "Classical"; "independent" -> "Independent"; "seasonal" -> "Seasonal"
+    "popular" -> "Popular"; "themed" -> "Themed"; "topArtists" -> "Top artists"; "trending" -> "Trending"; "mostListened" -> "Most listened"
+    else -> raw.replaceFirstChar { it.uppercase() }
+}
+
+/** Browse as on iPhone: the sources' featured collections, grouped by category (genres, moods, activities, eras, languages...). */
 @Composable
 private fun Browse(openSearch: (String) -> Unit) {
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(20.dp, 12.dp, 20.dp, 170.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        itemsIndexed(genres.chunked(2)) { row, pair ->
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                pair.forEachIndexed { col, g ->
-                    val tint = Color(tints[(row * 2 + col) % tints.size])
-                    Box(Modifier.weight(1f).height(84.dp).clip(RoundedCornerShape(14.dp)).background(Brush.linearGradient(listOf(tint.copy(alpha = 0.85f), tint.copy(alpha = 0.35f)))).clickable { openSearch(g) }.padding(14.dp)) {
-                        Text(g, Modifier.align(Alignment.BottomStart), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, color = Color.White)
+    var all by remember { mutableStateOf<List<Collection>?>(null) }
+    var failed by remember { mutableStateOf(false) }
+    var pick by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) { Engine.collections { all = it.orEmpty(); failed = it == null } }
+    val list = all
+    if (list == null) return LinearProgressIndicator(Modifier.fillMaxWidth())
+    if (list.isEmpty()) {
+        Text(if (failed) "Collections could not be reached." else "No collections right now.", Modifier.padding(24.dp), color = Forge.secondary)
+        return
+    }
+    val categories = list.map { it.category }.distinct()
+    val shown = pick ?: categories.first()
+    Column {
+        LazyRow(contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            itemsIndexed(categories) { _, c ->
+                Text(categoryTitle(c), Modifier.clip(RoundedCornerShape(20.dp)).background(if (shown == c) Forge.accent else Forge.elevated).clickable { pick = c }.padding(horizontal = 14.dp, vertical = 8.dp),
+                    color = if (shown == c) Color.Black else Forge.text, fontWeight = FontWeight.SemiBold)
+            }
+        }
+        val rows = list.filter { it.category == shown }
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(20.dp, 8.dp, 20.dp, 170.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            itemsIndexed(rows.chunked(2)) { row, pair ->
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    pair.forEachIndexed { col, c ->
+                        val tint = Color(tints[(row * 2 + col) % tints.size])
+                        Box(Modifier.weight(1f).height(110.dp).clip(RoundedCornerShape(14.dp)).background(Brush.linearGradient(listOf(tint.copy(alpha = 0.85f), tint.copy(alpha = 0.35f)))).clickable { Model.openCollection(c) }) {
+                            if (c.artwork != null) BoxWithConstraints(Modifier.matchParentSize()) { Artwork(c.artwork, maxWidth) }
+                            Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.7f)))))
+                            Text(c.title, Modifier.align(Alignment.BottomStart).padding(12.dp), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, color = Color.White, maxLines = 2)
+                        }
                     }
+                    if (pair.size == 1) Spacer(Modifier.weight(1f))
                 }
-                if (pair.size == 1) Spacer(Modifier.weight(1f))
             }
         }
     }

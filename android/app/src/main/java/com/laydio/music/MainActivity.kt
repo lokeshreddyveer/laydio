@@ -83,6 +83,12 @@ object Model {
         Engine.sections("find", JSONObject().put("query", text)) { if (text == query.trim()) extras = it.orEmpty() }
     }
 
+    fun openCollection(c: Collection) {
+        val page = Page(Entry("collection", c.title, c.source, c.artwork, c.id, c.id))
+        pages.add(page)
+        Engine.items("explore.collection", JSONObject().put("id", c.id)) { page.sections = listOf(Section("", it.orEmpty())); page.failed = it == null }
+    }
+
     fun open(entry: Entry) {
         val page = Page(entry)
         pages.add(page)

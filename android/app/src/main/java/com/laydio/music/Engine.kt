@@ -13,6 +13,8 @@ import java.security.cert.X509Certificate
 /** One thing in a list: a song, album, artist or playlist. [raw] is the engine's own JSON, handed back unchanged. */
 data class Entry(val kind: String, val title: String, val subtitle: String, val artwork: String?, val raw: String, val key: String)
 data class Section(val title: String, val items: List<Entry>)
+/** One featured collection of Explore (a genre, mood, activity, era, language...). */
+data class Collection(val id: String, val title: String, val summary: String?, val category: String, val artwork: String?, val source: String)
 data class Playlist(val id: String, val name: String, val tracks: List<Entry>)
 data class Library(
     val liked: List<Entry> = emptyList(), val playlists: List<Playlist> = emptyList(), val recent: List<Entry> = emptyList(),
@@ -154,6 +156,10 @@ object Engine {
         val o = JSONObject(json)
         val timed = o.optJSONArray("synced")?.objects()?.map { it.getLong("timeMs") to it.getString("text") } ?: emptyList()
         done(Lyrics(timed, o.optString("plain").ifEmpty { null }))
+    }
+
+    fun collections(done: (List<Collection>?) -> Unit) = call("explore.collections", JSONObject()) { json ->
+        done(json?.let { JSONArray(it).objects().map { c -> Collection(c.getString("id"), c.getString("title"), c.optString("summary").ifEmpty { null }, c.getString("category"), c.optString("artwork").ifEmpty { null }, c.optString("source")) } })
     }
 
     /** The songs inside a mix card, as the engine packed them. */
