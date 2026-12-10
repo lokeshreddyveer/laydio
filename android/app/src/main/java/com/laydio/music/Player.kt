@@ -191,7 +191,7 @@ private fun QueuePane() {
 @Composable
 private fun LyricsPane(lyrics: Lyrics?, loading: Boolean, position: Long) {
     if (loading) return CircularProgressIndicator()
-    if (lyrics == null) return Text("No lyrics found.")
+    if (lyrics == null) return Text("No lyrics found.", color = Forge.secondary, modifier = Modifier.padding(top = 12.dp))
     val lines = lyrics.timed.ifEmpty { lyrics.plain.orEmpty().lines().map { -1L to it } }
     val now = if (lyrics.timed.isEmpty()) -1 else lines.indexOfLast { it.first <= position }
     val state = rememberLazyListState()
