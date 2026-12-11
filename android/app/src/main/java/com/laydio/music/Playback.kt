@@ -46,7 +46,7 @@ object Playback {
     val position: Long get() = player?.currentPosition ?: 0
     val duration: Long get() = player?.duration?.coerceAtLeast(0) ?: 0
     private val ticker = object : Runnable {
-        override fun run() { clock = position; if (playing && kotlin.math.abs(clock - savedAt) > 5_000) keepPlace(); android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(this, 400) }
+        override fun run() { clock = position; if (playing && kotlin.math.abs(clock - savedAt) > 5_000) keepPlace(); if (playing) loadAhead(); android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(this, 400) }
     }
 
     private var player: Player? = null
@@ -56,7 +56,61 @@ object Playback {
     /** A radio station or podcast episode: played straight from its address, outside the music queue (as on iPhone, which keeps them apart). */
     private var direct = false
 
+    /** The song that follows by itself, as the engine's queue says. */
+    private var upNext: Entry? = null
+    /** The key of the song loaded behind the playing one, so the change between them has no gap (as on iPhone). */
+    private var ahead: String? = null
+    private var loadingAhead: String? = null
+
+    private fun loadAhead() {
+        val next = upNext ?: return
+        if (direct || ahead != null || loadingAhead == next.key || loaded == null) return
+        if (duration <= 0 || duration - position > 30_000) return
+        loadingAhead = next.key
+        val mine = request
+        val saved = Downloads.address(next) ?: DeviceMusic.address(next)
+        val ready: (Stream?, String?) -> Unit = ready@{ stream, _ ->
+            // Something else was started, or the queue changed, while the address was being found. A failure is left to the normal start.
+            if (mine != request || upNext?.key != next.key || stream == null) return@ready
+            val p = player ?: return@ready
+            StreamHeaders.byAddress[stream.url] = stream.headers
+            p.addMediaItem(item(next, stream))
+            ahead = next.key
+        }
+        if (saved != null) ready(Stream(saved, emptyMap()), null) else Engine.stream(next, ready)
+    }
+
+    /** Takes the loaded-ahead song out again, after the queue changed. */
+    private fun dropAhead() {
+        loadingAhead = null
+        if (ahead == null) return
+        ahead = null
+        player?.let { if (it.mediaItemCount > it.currentMediaItemIndex + 1) it.removeMediaItems(it.currentMediaItemIndex + 1, it.mediaItemCount) }
+    }
+
+    private fun item(track: Entry, stream: Stream): MediaItem {
+        val metadata = MediaMetadata.Builder().setTitle(track.title).setArtist(track.subtitle).setArtworkUri(track.artwork?.let(Uri::parse)).build()
+        return MediaItem.Builder().setMediaId(stream.url).setUri(stream.url).setMediaMetadata(metadata).build()
+    }
+
+    /** The player moved into the loaded-ahead song by itself: only the queue and the history have to follow. */
+    private fun movedAhead() {
+        val key = ahead ?: return
+        ahead = null
+        loadingAhead = null
+        // The finished song was heard to its end; the clock still holds where it was.
+        remember(clock)
+        player?.removeMediaItems(0, player?.currentMediaItemIndex ?: 0)
+        val mine = ++request
+        Engine.queue("next", JSONObject().put("flag", true)) { state ->
+            if (state == null || mine != request) return@queue
+            apply(state)
+            if (current?.key == key) loaded = current else start()
+        }
+    }
+
     private val listener = object : Player.Listener {
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) { if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) movedAhead() }
         override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying; if (!isPlaying) keepPlace() }
         override fun onPlaybackStateChanged(state: Int) {
             if (state != Player.STATE_ENDED) return
@@ -78,6 +132,8 @@ object Playback {
 
     private fun apply(state: QueueState) {
         queue = state.tracks
+        if (state.upNext?.key != upNext?.key) dropAhead()
+        upNext = state.upNext
         index = state.index
         shuffle = state.shuffle
         shuffleMode = state.shuffleMode
@@ -196,6 +252,7 @@ object Playback {
         remember()
         direct = true
         station = null
+        ahead = null; loadingAhead = null; upNext = null
         sourceName = from
         val entry = Entry(kind, title, subtitle, artwork, url, url)
         notes = about
@@ -250,6 +307,7 @@ object Playback {
         val track = current ?: return
         message = null
         val mine = ++request
+        ahead = null; loadingAhead = null
         player?.stop()
         // A saved song plays from its file, with no source asked.
         val saved = Downloads.address(track) ?: DeviceMusic.address(track)
@@ -259,8 +317,7 @@ object Playback {
             val p = player
             if (stream == null || p == null) { message = error ?: "The player is not ready."; return@ask }
             StreamHeaders.byAddress[stream.url] = stream.headers
-            val metadata = MediaMetadata.Builder().setTitle(track.title).setArtist(track.subtitle).setArtworkUri(track.artwork?.let(Uri::parse)).build()
-            p.setMediaItem(MediaItem.Builder().setMediaId(stream.url).setUri(stream.url).setMediaMetadata(metadata).build())
+            p.setMediaItem(item(track, stream))
             p.setPlaybackSpeed(1f)
             p.prepare()
             p.play()
@@ -269,10 +326,9 @@ object Playback {
     }
 
     /** Adds the song that is leaving to the listening history, if it was really listened to. */
-    private fun remember() {
+    private fun remember(ms: Long = position) {
         val track = loaded ?: return
         loaded = null
-        val ms = position
         if (track.kind == "track" && ms > 5_000) { ListenBrainz.listened(track, ms); LastFm.listened(track, ms) }
         if (track.kind == "track" && ms > 5_000) Engine.library("played", JSONObject().put("track", JSONObject(track.raw)).put("ms", ms)) { Model.library = it }
     }

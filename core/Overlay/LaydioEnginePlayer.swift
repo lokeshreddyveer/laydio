@@ -14,11 +14,13 @@ extension LaydioEngine {
         var auto: [Bool]
         /// How shuffle orders the queue: "smart" or "random" (`MusicShuffleMode`).
         var shuffleMode: String
+        /// The song that follows by itself, so the host can load it ahead; nil at the end of the queue or on repeat-one.
+        var upNext: MusicTrack?
     }
 
     private func queueAnswer(moved: Bool = true) -> QueueAnswer {
         QueueAnswer(tracks: queue.entries.map(\.track), index: queue.index, current: queue.current?.track, shuffle: queue.shuffle,
-                    repeatMode: queue.repeatMode.rawValue, moved: moved, auto: queue.entries.map(\.auto), shuffleMode: shuffleMode.rawValue)
+                    repeatMode: queue.repeatMode.rawValue, moved: moved, auto: queue.entries.map(\.auto), shuffleMode: shuffleMode.rawValue, upNext: queue.peekNext()?.track)
     }
 
     func queueCall(_ method: String, _ a: Arguments) async -> QueueAnswer {
