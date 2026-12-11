@@ -63,6 +63,7 @@ extension LaydioEngine {
         case "person": return try await personCall(a)
         case "film": return try await filmCall(a)
         case "stats": return statsCall(a)
+        case _ where method.hasPrefix("lastfm."): return try await lastFMCall(method, a)
         case _ where method.hasPrefix("listenbrainz."): return try await scrobbleCall(method, a)
         case _ where method.hasPrefix("settings."): return try await settingsCall(method, a)
         case _ where method.hasPrefix("radio.") || method.hasPrefix("podcast.") || method.hasPrefix("explore."): return try await mediaCall(method, a)

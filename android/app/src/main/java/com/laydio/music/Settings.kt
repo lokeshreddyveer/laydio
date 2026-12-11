@@ -30,6 +30,7 @@ fun SettingsScreen(equalizer: () -> Unit, sources: () -> Unit, downloads: () -> 
     var choosing by remember { mutableStateOf(false) }
     var clearing by remember { mutableStateOf(false) }
     var connecting by remember { mutableStateOf(false) }
+    var lastFm by remember { mutableStateOf(false) }
     var addingServer by remember { mutableStateOf(false) }
     val read = { o: JSONObject?, error: String? ->
         if (o == null) notice = error ?: "That did not work." else { autoplay = o.getBoolean("autoplay"); country = o.getString("country") }
@@ -82,6 +83,7 @@ fun SettingsScreen(equalizer: () -> Unit, sources: () -> Unit, downloads: () -> 
         item { SettingLink("Music Sources", null, sources) }
         item { Group("Accounts and Scrobbling") }
         item { SettingLink("Your music server", Servers.list.joinToString { it.label }.ifEmpty { "Subsonic or Navidrome" }, { addingServer = true }) }
+        item { SettingLink("Last.fm", LastFm.user?.let { "Connected as $it. Songs you listen to are sent there." } ?: "Send your listens to your account", { lastFm = true }) }
         item { SettingLink("ListenBrainz", ListenBrainz.user?.let { "Connected as $it. Songs you listen to are sent there." } ?: "Send your listens to your account", { connecting = true }) }
         item { Group("Storage and Data") }
         item { SettingLink("Downloads", if (Downloads.songs.size == 1) "1 song" else "${Downloads.songs.size} songs", downloads) }
@@ -111,6 +113,7 @@ fun SettingsScreen(equalizer: () -> Unit, sources: () -> Unit, downloads: () -> 
         dismissButton = { TextButton({ clearing = false }) { Text("Cancel") } },
     )
     if (connecting) ListenBrainzDialog { connecting = false }
+    if (lastFm) LastFmDialog { lastFm = false }
     if (addingServer) ServerDialog { addingServer = false }
     notice?.let { AlertDialog(onDismissRequest = { notice = null }, text = { Text(it) }, confirmButton = { TextButton({ notice = null }) { Text("OK") } }) }
 }
@@ -157,4 +160,38 @@ private fun SettingRow(title: String, detail: String?, open: (() -> Unit)?, end:
         }
         end()
     }
+}
+
+@Composable
+private fun LastFmDialog(close: () -> Unit) {
+    var key by remember { mutableStateOf("") }
+    var secret by remember { mutableStateOf("") }
+    val links = androidx.compose.ui.platform.LocalUriHandler.current
+    val user = LastFm.user
+    AlertDialog(
+        onDismissRequest = { LastFm.cancel(); close() }, title = { Text("Last.fm") },
+        text = {
+            Column(verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp)) {
+                when {
+                    user != null -> Text("Signed in as $user.")
+                    LastFm.waiting -> Text("Waiting for you to approve in the browser…")
+                    else -> {
+                        Text("Uses your own Last.fm API account (last.fm/api/account/create). Your key and secret stay on this phone.")
+                        OutlinedTextField(key, { key = it }, label = { Text("API key") }, singleLine = true)
+                        OutlinedTextField(secret, { secret = it }, label = { Text("Shared secret") }, singleLine = true,
+                            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
+                    }
+                }
+                LastFm.problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            }
+        },
+        confirmButton = {
+            when {
+                user != null -> TextButton({ LastFm.disconnect(); close() }) { Text("Disconnect") }
+                LastFm.waiting -> TextButton({ LastFm.cancel() }) { Text("Cancel sign-in") }
+                else -> TextButton({ LastFm.connect(key, secret) { runCatching { links.openUri(it) } } }, enabled = key.isNotBlank() && secret.isNotBlank()) { Text("Connect") }
+            }
+        },
+        dismissButton = { TextButton(close) { Text("Close") } },
+    )
 }

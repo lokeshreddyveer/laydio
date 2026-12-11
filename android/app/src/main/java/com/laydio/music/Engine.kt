@@ -168,6 +168,10 @@ object Engine {
         if (ok) done(JSONObject(json), null) else done(null, json)
     }
 
+    fun lastFm(method: String, arguments: JSONObject, done: (JSONObject?, String?) -> Unit) = ask({ Native.call("lastfm.$method".toByteArray(), arguments.toString().toByteArray(), it) }) { ok, json ->
+        if (ok) done(JSONObject(json), null) else done(null, json)
+    }
+
     /** A person's page, or a film's: both come back as a header and shelves. */
     fun page(film: Boolean, name: String, id: String?, role: String?, askSources: Boolean, done: (Person?) -> Unit) =
         call(if (film) "film" else "person", JSONObject().put("name", name).put("id", id).put("mode", role).put("flag", askSources)) { json ->

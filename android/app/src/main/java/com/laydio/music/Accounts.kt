@@ -81,3 +81,76 @@ object ListenBrainz {
         Engine.listenBrainz("listen", JSONObject().put("query", t).put("ms", ms).put("track", JSONObject(track.raw))) { _, _ -> }
     }
 }
+
+/** The person's Last.fm account, signed in with their own API key and secret as on iPhone. All of it is kept sealed. */
+object LastFm {
+    private var prefs: SharedPreferences? = null
+    private var account: JSONObject? = null
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+    private var attempt = 0
+    var user by mutableStateOf<String?>(null)
+        private set
+    var waiting by mutableStateOf(false)
+        private set
+    var problem by mutableStateOf<String?>(null)
+        private set
+
+    fun init(context: Context) {
+        if (prefs != null) return
+        val p = context.getSharedPreferences("lastfm", Context.MODE_PRIVATE)
+        prefs = p
+        account = p.getString("account", null)?.let(Secrets::open)?.let { runCatching { JSONObject(it) }.getOrNull() }
+        user = account?.optString("user")?.ifEmpty { null }
+    }
+
+    private fun words(error: String?) = error?.let { Regex("\"(.*)\"").find(it)?.groupValues?.get(1) } ?: "Last.fm could not be reached."
+
+    /** Gets a sign-in token, opens Last.fm for approval, then asks every 5 seconds (up to 60 times) until the person approves. */
+    fun connect(key: String, secret: String, open: (String) -> Unit) {
+        val mine = ++attempt
+        waiting = true
+        problem = null
+        val keys = { JSONObject().put("name", key.trim()).put("password", secret.trim()) }
+        Engine.lastFm("start", keys()) { started, error ->
+            if (mine != attempt) return@lastFm
+            if (started == null) { waiting = false; problem = words(error); return@lastFm }
+            open(started.getString("url"))
+            fun ask(left: Int) {
+                main.postDelayed({
+                    if (mine != attempt) return@postDelayed
+                    Engine.lastFm("finish", keys().put("id", started.getString("token"))) { answer, failed ->
+                        if (mine != attempt) return@lastFm
+                        val name = answer?.optString("user")?.ifEmpty { null }
+                        when {
+                            name != null -> {
+                                val kept = keys().put("id", answer.getString("session")).put("user", name)
+                                account = kept
+                                user = name
+                                waiting = false
+                                prefs?.edit()?.putString("account", Secrets.seal(kept.toString()))?.apply()
+                            }
+                            answer == null -> { waiting = false; problem = words(failed) }
+                            left > 0 -> ask(left - 1)
+                            else -> { waiting = false; problem = "Last.fm authorization timed out - try again" }
+                        }
+                    }
+                }, 5_000)
+            }
+            ask(60)
+        }
+    }
+
+    fun cancel() { attempt++; waiting = false }
+
+    fun disconnect() {
+        cancel()
+        account = null
+        user = null
+        prefs?.edit()?.clear()?.apply()
+    }
+
+    fun listened(track: Entry, ms: Long) {
+        val a = account ?: return
+        Engine.lastFm("listen", JSONObject(a.toString()).put("ms", ms).put("track", JSONObject(track.raw))) { _, _ -> }
+    }
+}
