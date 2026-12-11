@@ -171,6 +171,7 @@ object Playback {
         val track = loaded ?: return
         loaded = null
         val ms = position
+        if (track.kind == "track" && ms > 5_000) ListenBrainz.listened(track, ms)
         if (track.kind == "track" && ms > 5_000) Engine.library("played", JSONObject().put("track", JSONObject(track.raw)).put("ms", ms)) { Model.library = it }
     }
 

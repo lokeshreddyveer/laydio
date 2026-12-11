@@ -29,6 +29,7 @@ fun SettingsScreen(equalizer: () -> Unit, sources: () -> Unit, downloads: () -> 
     var notice by remember { mutableStateOf<String?>(null) }
     var choosing by remember { mutableStateOf(false) }
     var clearing by remember { mutableStateOf(false) }
+    var connecting by remember { mutableStateOf(false) }
     val read = { o: JSONObject?, error: String? ->
         if (o == null) notice = error ?: "That did not work." else { autoplay = o.getBoolean("autoplay"); country = o.getString("country") }
     }
@@ -78,6 +79,8 @@ fun SettingsScreen(equalizer: () -> Unit, sources: () -> Unit, downloads: () -> 
         item { SettingLink("Region", countries.firstOrNull { it.first == country }?.second ?: if (country.length == 2 && country.all { it.isLetter() }) country.uppercase() else "Not set", { choosing = true }) }
         item { Group("Content and Sources") }
         item { SettingLink("Music Sources", null, sources) }
+        item { Group("Accounts and Scrobbling") }
+        item { SettingLink("ListenBrainz", ListenBrainz.user?.let { "Connected as $it. Songs you listen to are sent there." } ?: "Send your listens to your account", { connecting = true }) }
         item { Group("Storage and Data") }
         item { SettingLink("Downloads", if (Downloads.songs.size == 1) "1 song" else "${Downloads.songs.size} songs", downloads) }
         item { SettingLink("Back up library", "Likes, playlists, history, follows and saved albums, as a file", { export.launch("laydio-backup.json") }) }
@@ -105,7 +108,35 @@ fun SettingsScreen(equalizer: () -> Unit, sources: () -> Unit, downloads: () -> 
         confirmButton = { TextButton({ clearing = false; Engine.settings("clearHistory") { o, error -> read(o, error); Engine.library { Model.library = it }; Model.loadHome() } }) { Text("Clear") } },
         dismissButton = { TextButton({ clearing = false }) { Text("Cancel") } },
     )
+    if (connecting) ListenBrainzDialog { connecting = false }
     notice?.let { AlertDialog(onDismissRequest = { notice = null }, text = { Text(it) }, confirmButton = { TextButton({ notice = null }) { Text("OK") } }) }
+}
+
+@Composable
+private fun ListenBrainzDialog(close: () -> Unit) {
+    var token by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    val user = ListenBrainz.user
+    AlertDialog(
+        onDismissRequest = close, title = { Text("ListenBrainz") },
+        text = {
+            if (user != null) Text("Connected as $user.")
+            else Column {
+                Text("Paste your user token from listenbrainz.org/settings.")
+                OutlinedTextField(token, { token = it; problem = null }, Modifier.padding(top = 12.dp), singleLine = true, placeholder = { Text("User token") },
+                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                    // A password field, so the keyboard neither suggests nor learns the token.
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Password, autoCorrectEnabled = false))
+                problem?.let { Text(it, Modifier.padding(top = 8.dp), color = Forge.accent) }
+            }
+        },
+        confirmButton = {
+            if (user != null) TextButton({ ListenBrainz.disconnect(); close() }) { Text("Disconnect") }
+            else TextButton({ busy = true; ListenBrainz.connect(token) { error -> busy = false; problem = error; if (error == null) close() } }, enabled = token.isNotBlank() && !busy) { Text(if (busy) "Checking…" else "Connect") }
+        },
+        dismissButton = { TextButton(close) { Text(if (user != null) "Done" else "Cancel") } },
+    )
 }
 
 @Composable

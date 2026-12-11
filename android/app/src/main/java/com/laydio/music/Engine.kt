@@ -151,6 +151,10 @@ object Engine {
         })
     }
 
+    fun listenBrainz(method: String, arguments: JSONObject, done: (JSONObject?, String?) -> Unit) = ask({ Native.call("listenbrainz.$method".toByteArray(), arguments.toString().toByteArray(), it) }) { ok, json ->
+        if (ok) done(JSONObject(json), null) else done(null, json)
+    }
+
     fun stations(mode: String, name: String = "", done: (List<Station>?) -> Unit) = call("radio.list", JSONObject().put("mode", mode).put("name", name)) { json ->
         done(json?.let { JSONArray(it).objects().map { o ->
             val facts = listOfNotNull(o.optString("country").ifEmpty { null }, o.optJSONArray("tags")?.let { t -> (0 until minOf(2, t.length())).joinToString(", ") { t.getString(it) } }?.ifEmpty { null }).joinToString(" · ")
