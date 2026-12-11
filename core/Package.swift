@@ -10,7 +10,8 @@ let package = Package(
     dependencies: [.package(url: "https://github.com/apple/swift-crypto.git", from: "3.0.0")],
     targets: [
         // Apple platforms have SQLite3 and CryptoKit built in; Android and Windows get these.
-        .target(name: "SQLite3", path: "ThirdParty/SQLite3", publicHeadersPath: "include"),
+        // The graph and library search use full-text tables (FTS5), which the amalgamation leaves out unless asked.
+        .target(name: "SQLite3", path: "ThirdParty/SQLite3", publicHeadersPath: "include", cSettings: [.define("SQLITE_ENABLE_FTS5")]),
         .target(
             name: "LaydioCore",
             dependencies: [

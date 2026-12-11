@@ -142,6 +142,15 @@ object Engine {
         if (ok) done(JSONObject(json), null) else done(null, json)
     }
 
+    fun credits(track: Entry, askSources: Boolean, done: (SongCredits?) -> Unit) = call("song.credits", JSONObject().put("track", JSONObject(track.raw)).put("flag", askSources)) { json ->
+        done(json?.let {
+            val o = JSONObject(it)
+            val lists = o.getJSONArray("lists").objects().map { l -> CreditList(l.getString("title"), l.getJSONArray("people").objects().map { p -> p.getString("name") to p.getString("role") }) }
+            val sources = o.getJSONArray("sources").let { s -> (0 until s.length()).map { i -> s.getString(i) } }
+            SongCredits(lists, o.optString("film").ifEmpty { null }, o.optString("album").ifEmpty { null }, sources)
+        })
+    }
+
     fun stations(mode: String, name: String = "", done: (List<Station>?) -> Unit) = call("radio.list", JSONObject().put("mode", mode).put("name", name)) { json ->
         done(json?.let { JSONArray(it).objects().map { o ->
             val facts = listOfNotNull(o.optString("country").ifEmpty { null }, o.optJSONArray("tags")?.let { t -> (0 until minOf(2, t.length())).joinToString(", ") { t.getString(it) } }?.ifEmpty { null }).joinToString(" · ")

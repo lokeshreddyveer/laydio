@@ -92,6 +92,7 @@ fun NowPlaying(close: () -> Unit) {
                     DropdownMenu(menu, { menu = false }, containerColor = Forge.elevated) {
                         DropdownMenuItem({ Text("Play next") }, { Playback.playNext(track); menu = false })
                         DropdownMenuItem({ Text("Add to queue") }, { Playback.addToQueue(track); menu = false })
+                        DropdownMenuItem({ Text("Song info") }, { Model.info = track; menu = false })
                         DropdownMenuItem({ Text("Start radio") }, { Playback.startStation(org.json.JSONObject().put("track", org.json.JSONObject(track.raw)), "mixed"); menu = false })
                         DropdownMenuItem({ Text(if (Downloads.has(track)) "Remove download" else "Download") }, { if (Downloads.has(track)) Downloads.remove(track) else Downloads.add(track); menu = false })
                         DropdownMenuItem({ Text(if (Model.isLiked(track)) "Remove from Liked" else "Like") }, { Model.like(track); menu = false })

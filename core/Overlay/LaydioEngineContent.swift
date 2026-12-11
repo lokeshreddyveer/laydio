@@ -56,6 +56,7 @@ extension LaydioEngine {
         case _ where method.hasPrefix("queue."): return await queueCall(method, a)
         case "radio.station": return try await radioCall(method, a)
         case "equalizer": return equalizerCall(a)
+        case "song.credits": return try await creditsCall(a)
         case _ where method.hasPrefix("settings."): return try await settingsCall(method, a)
         case _ where method.hasPrefix("radio.") || method.hasPrefix("podcast.") || method.hasPrefix("explore."): return try await mediaCall(method, a)
         default: throw MusicError.unsupported(method)
@@ -66,7 +67,7 @@ extension LaydioEngine {
                              albums: library.savedAlbums, artists: library.followedArtists)
     }
 
-    private func need<T>(_ value: T?) throws -> T {
+    func need<T>(_ value: T?) throws -> T {
         guard let value else { throw MusicError.unsupported("a missing argument") }
         return value
     }

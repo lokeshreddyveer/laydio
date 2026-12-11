@@ -61,6 +61,8 @@ object Model {
     var library by mutableStateOf(Library())
     var sources by mutableStateOf<List<Source>>(emptyList())
     val pages = mutableStateListOf<Page>()
+    /** The song whose info page is open. */
+    var info by mutableStateOf<Entry?>(null)
     val shows = mutableStateListOf<ShowState>()
 
     fun openShow(show: Show) {
