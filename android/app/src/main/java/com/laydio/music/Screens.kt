@@ -337,7 +337,7 @@ fun DownloadsScreen() {
     }
 }
 
-private val libraryTabs = listOf("Playlists", "Songs", "Albums", "Artists", "Recently played")
+private val libraryTabs = listOf("Playlists", "Songs", "Albums", "Artists", "Recently played", "On this phone")
 
 @Composable
 fun LibraryScreen() {
@@ -354,6 +354,11 @@ fun LibraryScreen() {
         }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 170.dp)) {
             when (tab) {
+                5 -> {
+                    item { DeviceMusicHeader() }
+                    val files = DeviceMusic.songs.orEmpty()
+                    itemsIndexed(files) { i, _ -> EntryRow(files, i) }
+                }
                 0 -> {
                     item {
                         Row(Modifier.fillMaxWidth().clickable { naming = true }.padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {

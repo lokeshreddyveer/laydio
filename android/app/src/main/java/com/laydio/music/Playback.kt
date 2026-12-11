@@ -235,7 +235,7 @@ object Playback {
         val mine = ++request
         player?.stop()
         // A saved song plays from its file, with no source asked.
-        val saved = Downloads.address(track)
+        val saved = Downloads.address(track) ?: DeviceMusic.address(track)
         val ask: ((Stream?, String?) -> Unit) -> Unit = { done -> if (saved != null) done(Stream(saved, emptyMap()), null) else Engine.stream(track, done) }
         ask { stream, error ->
             if (mine != request) return@ask
