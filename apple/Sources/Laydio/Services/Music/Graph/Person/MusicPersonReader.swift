@@ -198,20 +198,21 @@ actor MusicPersonReader {
     func filmLink(of work: MusicEntityID) async -> FilmLink? {
         if let cached = filmCache[work] { return cached }
         let out = await outgoing(work)
-        var best: FilmLink?
-        func consider(_ e: MusicEdge, via: Bool) {
-            guard [.film, .series].contains(e.object.kind) else { return }
-            let l = FilmLink(film: e.object, status: e.status, confidence: e.confidence, viaRelease: via)
-            if best == nil || (l.status == .verified && best?.status != .verified) || (l.status == best?.status && l.confidence > (best?.confidence ?? 0)) { best = l }
-        }
-        for e in out where e.predicate == .featuredIn || e.predicate == .soundtrackOf { consider(e, via: false) }
-        if best == nil {
+        // No nested function mutating `best`: the optimizer of the Windows Swift 6.4.3 compiler crashes on it.
+        var links = out.filter { $0.predicate == .featuredIn || $0.predicate == .soundtrackOf }.compactMap { Self.filmLink($0, viaRelease: false) }
+        if links.isEmpty {
             for r in out where r.predicate == .trackOn {
-                for e in await outgoing(r.object) where e.predicate == .soundtrackOf { consider(e, via: true) }
+                links += await outgoing(r.object).filter { $0.predicate == .soundtrackOf }.compactMap { Self.filmLink($0, viaRelease: true) }
             }
         }
+        var best: FilmLink?
+        for l in links where best == nil || (l.status == .verified && best?.status != .verified) || (l.status == best?.status && l.confidence > (best?.confidence ?? 0)) { best = l }
         filmCache[work] = .some(best)
         return best
+    }
+
+    private static func filmLink(_ e: MusicEdge, viaRelease: Bool) -> FilmLink? {
+        [.film, .series].contains(e.object.kind) ? FilmLink(film: e.object, status: e.status, confidence: e.confidence, viaRelease: viaRelease) : nil
     }
 
     /// An inferred film link below 0.75 is worded as "possibly" (section 5.2).
