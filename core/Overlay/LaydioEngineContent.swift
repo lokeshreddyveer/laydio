@@ -53,6 +53,7 @@ extension LaydioEngine {
         case "lyrics": return await lyrics(try need(a.track))
         case "more": return await more(try need(a.track))
         case _ where method.hasPrefix("queue."): return await queueCall(method, a)
+        case "radio.station": return try await radioCall(method, a)
         case _ where method.hasPrefix("radio.") || method.hasPrefix("podcast.") || method.hasPrefix("explore."): return try await mediaCall(method, a)
         default: throw MusicError.unsupported(method)
         }

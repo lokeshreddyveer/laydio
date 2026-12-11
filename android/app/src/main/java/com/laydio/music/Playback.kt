@@ -75,6 +75,36 @@ object Playback {
         index = state.index
         shuffle = state.shuffle
         repeat = state.repeat
+        refill()
+    }
+
+    /** What the playing station was started from (seed and mode); null when the queue is not a station. */
+    private var station: String? = null
+    private var refilling = false
+
+    /** Starts a station from a seed: `{"query": words}` or `{"track": song}`. [done] says whether anything was found. */
+    fun startStation(seed: JSONObject, mode: String, done: (Boolean) -> Unit = {}) {
+        val asked = JSONObject(seed.toString()).put("mode", mode)
+        val mine = ++request
+        Engine.station(asked) { name, tracks ->
+            // Something else was started while the songs were being found: that wins.
+            if (mine != request) return@station done(true)
+            if (name == null || tracks.isEmpty()) return@station done(false)
+            play(tracks, 0, name)
+            station = asked.toString()
+            done(true)
+        }
+    }
+
+    /** Fetches the next songs when fewer than five are left after the playing one. */
+    private fun refill() {
+        val asked = station ?: return
+        if (refilling || direct || queue.size - index - 1 >= 5) return
+        refilling = true
+        Engine.station(JSONObject(asked).put("tracks", Engine.raw(queue)).put("to", 10)) { _, more ->
+            refilling = false
+            if (station == asked && more.isNotEmpty()) edit("add", JSONObject().put("tracks", Engine.raw(more)))
+        }
     }
 
     /** Asks the engine's queue to move, then plays whatever it now points at. */
@@ -93,6 +123,7 @@ object Playback {
     fun playAddress(title: String, subtitle: String, artwork: String?, url: String, from: String) {
         remember()
         direct = true
+        station = null
         sourceName = from
         val entry = Entry("direct", title, subtitle, artwork, url, url)
         queue = listOf(entry); index = 0; shuffle = false; repeat = "off"; message = null
@@ -106,6 +137,7 @@ object Playback {
 
     fun play(list: List<Entry>, at: Int, from: String? = null) {
         direct = false
+        station = null
         sourceName = from
         move("play", JSONObject().put("tracks", Engine.raw(list)).put("index", at).apply { from?.let { put("name", it) } })
     }

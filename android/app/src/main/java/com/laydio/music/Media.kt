@@ -40,6 +40,38 @@ private fun Chips(items: List<String>, selected: Int, pick: (Int) -> Unit) {
     }
 }
 
+private val stationModes = listOf("familiar" to "Familiar", "mixed" to "Mixed", "discover" to "Discover", "newlyReleased" to "Newly released",
+    "deepCuts" to "Deep cuts", "crowdFaves" to "Crowd favourites", "artistOnly" to "Artist only")
+private val stationBlurbs = listOf("Mostly songs you know", "Songs you know and new ones", "Mostly new songs", "The latest songs from the artists on this station",
+    "Lesser-known songs from the artists on this station", "The songs most people play on this station", "Only the artists you started this station from")
+
+/** A station from an artist, song, genre or mood, in one of the iPhone's seven modes. */
+@Composable
+private fun StationStarter() {
+    var words by remember { mutableStateOf("") }
+    var mode by remember { mutableIntStateOf(1) }
+    var busy by remember { mutableStateOf(false) }
+    var nothing by remember { mutableStateOf(false) }
+    val start = {
+        if (words.isNotBlank() && !busy) {
+            busy = true; nothing = false
+            Playback.startStation(org.json.JSONObject().put("query", words.trim()), stationModes[mode].first) { busy = false; nothing = !it }
+        }
+    }
+    Column {
+        Text("Start a station", Modifier.padding(start = 20.dp, top = 8.dp), style = Forge.sectionTitle, color = Forge.text)
+        OutlinedTextField(words, { words = it; nothing = false }, Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), singleLine = true,
+            placeholder = { Text("Artist, song, genre or mood") },
+            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Go),
+            keyboardActions = androidx.compose.foundation.text.KeyboardActions(onGo = { start() }),
+            trailingIcon = { TextButton({ start() }, enabled = words.isNotBlank() && !busy) { Text("Play") } })
+        Chips(stationModes.map { it.second }, mode) { mode = it }
+        Text(if (nothing) "Nothing to play here yet." else stationBlurbs[mode], Modifier.padding(horizontal = 20.dp), style = Forge.rowSub, color = Forge.secondary)
+        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
+        Text("Live radio", Modifier.padding(start = 20.dp, top = 20.dp), style = Forge.sectionTitle, color = Forge.text)
+    }
+}
+
 @Composable
 fun RadioScreen() {
     var kind by remember { mutableIntStateOf(0) }
@@ -50,12 +82,13 @@ fun RadioScreen() {
         val (mode, name) = radioKinds[kind].first.split(":").let { it[0] to it.getOrElse(1) { "" } }
         Engine.stations(mode, name) { stations = it.orEmpty(); failed = it == null }
     }
-    Column {
-        Chips(radioKinds.map { it.second }, kind) { kind = it }
-        val list = stations ?: return@Column LinearProgressIndicator(Modifier.fillMaxWidth())
-        if (list.isEmpty()) Text(if (failed) "The radio directory could not be reached." else "No stations found.", Modifier.padding(24.dp), color = Forge.secondary)
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 170.dp)) {
-            items(list) { s ->
+    val list = stations
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 170.dp)) {
+            item { StationStarter() }
+            item { Chips(radioKinds.map { it.second }, kind) { kind = it } }
+            if (list == null) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+            else if (list.isEmpty()) item { Text(if (failed) "The radio directory could not be reached." else "No stations found.", Modifier.padding(24.dp), color = Forge.secondary) }
+            items(list.orEmpty()) { s ->
                 Row(Modifier.fillMaxWidth().clickable { Playback.playAddress(s.name, s.facts.ifEmpty { "Live radio" }, s.artwork, s.url, "Radio") }.padding(start = 20.dp, end = 12.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Artwork(s.artwork, 54.dp)
                     Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
@@ -65,7 +98,6 @@ fun RadioScreen() {
                     Text("LIVE", color = Forge.accent, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.labelSmall)
                 }
             }
-        }
     }
 }
 

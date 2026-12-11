@@ -128,6 +128,12 @@ object Engine {
         })
     }
 
+    /** A seeded station: its name and the next songs, picked by the shared radio rules. */
+    fun station(arguments: JSONObject, done: (String?, List<Entry>) -> Unit) = call("radio.station", arguments) { json ->
+        val o = json?.let { JSONObject(it) }
+        done(o?.getString("name"), o?.getJSONArray("tracks")?.objects()?.map { entry("track", it) } ?: emptyList())
+    }
+
     fun stations(mode: String, name: String = "", done: (List<Station>?) -> Unit) = call("radio.list", JSONObject().put("mode", mode).put("name", name)) { json ->
         done(json?.let { JSONArray(it).objects().map { o ->
             val facts = listOfNotNull(o.optString("country").ifEmpty { null }, o.optJSONArray("tags")?.let { t -> (0 until minOf(2, t.length())).joinToString(", ") { t.getString(it) } }?.ifEmpty { null }).joinToString(" · ")
