@@ -12,6 +12,8 @@ extension LaydioEngine {
         var mode: String?
         var to: Int?
         var bands: [Double]?
+        /// The tone pad: bass then treble, each -1...1.
+        var pad: [Double]?
         var password: String?
         var taste: MusicTastePrefs?
         var image: String?

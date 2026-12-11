@@ -4,6 +4,10 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.drag
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -57,6 +61,14 @@ object ToneControl {
         private set
     var mono by mutableStateOf(false)
         private set
+    /** Stereo width, 0 (as recorded) to 1: how much what differs between the ears is boosted. */
+    @Volatile var widthNow = 0f
+        private set
+    var width by mutableStateOf(0f)
+        private set
+    /** The tone pad: bass and treble, each -1 to 1. */
+    var pad by mutableStateOf(0.0 to 0.0)
+        private set
     private var prefs: SharedPreferences? = null
     private var request = 0
 
@@ -67,6 +79,8 @@ object ToneControl {
         enabled = p.getBoolean("enabled", false)
         balance(p.getFloat("balance", 0f))
         mono(p.getBoolean("mono", false))
+        width(p.getFloat("width", 0f))
+        pad = p.getFloat("padBass", 0f).toDouble() to p.getFloat("padTreble", 0f).toDouble()
         p.getString("bands", null)?.split(",")?.mapNotNull { it.toDoubleOrNull() }?.takeIf { it.size == 7 }?.let { bands = it }
         refresh()
     }
@@ -79,15 +93,21 @@ object ToneControl {
     }
     fun mono(on: Boolean) { mono = on; monoNow = on; prefs?.edit()?.putBoolean("mono", on)?.apply() }
 
+    fun width(to: Float) { width = to.coerceIn(0f, 1f); widthNow = width; prefs?.edit()?.putFloat("width", width)?.apply() }
+    fun movePad(bass: Double, treble: Double) { pad = bass.coerceIn(-1.0, 1.0) to treble.coerceIn(-1.0, 1.0) }
+    /** Using the pad switches the equalizer on, as on iPhone. */
+    fun setPad(bass: Double, treble: Double) { movePad(bass, treble); enabled = true; refresh() }
+
     fun turn(on: Boolean) { enabled = on; refresh() }
     /** Moving a band or choosing a preset switches the equalizer on, as on iPhone. */
-    fun set(gains: List<Double>) { bands = gains; enabled = true; refresh() }
+    fun set(gains: List<Double>) { bands = gains; pad = 0.0 to 0.0; enabled = true; refresh() }
     fun drag(band: Int, gain: Double) { bands = bands.toMutableList().also { it[band] = gain } }
 
     fun refresh() {
-        prefs?.edit()?.putBoolean("enabled", enabled)?.putString("bands", bands.joinToString(","))?.apply()
+        prefs?.edit()?.putBoolean("enabled", enabled)?.putString("bands", bands.joinToString(","))
+            ?.putFloat("padBass", pad.first.toFloat())?.putFloat("padTreble", pad.second.toFloat())?.apply()
         val mine = ++request
-        Engine.equalizer(enabled, bands) { o -> if (o != null && mine == request) read(o) }
+        Engine.equalizer(enabled, bands, listOf(pad.first, pad.second)) { o -> if (o != null && mine == request) read(o) }
     }
 
     private fun read(o: JSONObject) {
@@ -141,16 +161,21 @@ class ToneProcessor : BaseAudioProcessor() {
     private fun stereo(output: ByteBuffer) {
         val balance = ToneControl.balanceNow
         val mono = ToneControl.monoNow
-        if (inputAudioFormat.channelCount != 2 || (balance == 0f && !mono)) return
+        val width = ToneControl.widthNow
+        if (inputAudioFormat.channelCount != 2 || (balance == 0f && !mono && width == 0f)) return
+        val side = if (mono) 0f else 1 + 1.5f * width
         val leftGain = if (balance > 0) 1 - balance else 1f
         val rightGain = if (balance < 0) 1 + balance else 1f
         var at = output.position()
         while (at + 3 < output.limit()) {
             var l = output.getShort(at).toFloat()
             var r = output.getShort(at + 2).toFloat()
-            if (mono) { l = (l + r) * 0.5f; r = l }
-            output.putShort(at, (l * leftGain).toInt().toShort())
-            output.putShort(at + 2, (r * rightGain).toInt().toShort())
+            val mid = (l + r) * 0.5f
+            val apart = (l - r) * 0.5f * side
+            l = (mid + apart) * leftGain
+            r = (mid - apart) * rightGain
+            output.putShort(at, l.coerceIn(-32768f, 32767f).toInt().toShort())
+            output.putShort(at + 2, r.coerceIn(-32768f, 32767f).toInt().toShort())
             at += 4
         }
     }
@@ -185,6 +210,34 @@ class ToneProcessor : BaseAudioProcessor() {
     override fun onReset() { applied = null; filters = emptyList(); state = DoubleArray(0) }
 }
 
+/** Right adds bass, up adds treble; the corners are 9 dB. */
+@Composable
+private fun TonePad() {
+    val (bass, treble) = ToneControl.pad
+    Row(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        androidx.compose.foundation.Canvas(Modifier.size(150.dp).clip(RoundedCornerShape(10.dp)).background(Forge.elevated).pointerInput(Unit) {
+            fun at(p: androidx.compose.ui.geometry.Offset) = ToneControl.movePad(Math.round((p.x / size.width * 2 - 1) * 10) / 10.0, Math.round((1 - p.y / size.height * 2) * 10) / 10.0)
+            awaitEachGesture {
+                val down = awaitFirstDown()
+                down.consume(); at(down.position)
+                drag(down.id) { it.consume(); at(it.position) }
+                ToneControl.setPad(ToneControl.pad.first, ToneControl.pad.second)
+            }
+        }) {
+            drawLine(Forge.tertiary, androidx.compose.ui.geometry.Offset(size.width / 2, 0f), androidx.compose.ui.geometry.Offset(size.width / 2, size.height))
+            drawLine(Forge.tertiary, androidx.compose.ui.geometry.Offset(0f, size.height / 2), androidx.compose.ui.geometry.Offset(size.width, size.height / 2))
+            drawCircle(Forge.accent, 11.dp.toPx(), androidx.compose.ui.geometry.Offset(((bass + 1) / 2 * size.width).toFloat(), ((1 - treble) / 2 * size.height).toFloat()))
+        }
+        Column(Modifier.padding(start = 16.dp)) {
+            Text("Tone pad", style = Forge.rowTitle, color = Forge.text)
+            Text("Bass  %+.1f dB".format(bass * 9), style = Forge.rowSub, color = Forge.secondary)
+            Text("Treble  %+.1f dB".format(treble * 9), style = Forge.rowSub, color = Forge.secondary)
+            Text("Right adds bass, up adds treble.", style = Forge.rowSub, color = Forge.tertiary)
+            TextButton({ ToneControl.setPad(0.0, 0.0) }, enabled = bass != 0.0 || treble != 0.0) { Text("Centre") }
+        }
+    }
+}
+
 @Composable
 fun EqualizerScreen() {
     LaunchedEffect(Unit) { ToneControl.refresh() }
@@ -216,8 +269,14 @@ fun EqualizerScreen() {
             }
         }
         item { TextButton({ ToneControl.set(List(7) { 0.0 }) }, Modifier.padding(horizontal = 12.dp)) { Text("Reset", color = Forge.accent) } }
+        item { TonePad() }
         item {
             Column(Modifier.padding(horizontal = 20.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Stereo width", Modifier.weight(1f), style = Forge.rowTitle, color = Forge.text)
+                    Text(if (ToneControl.width == 0f) "Off" else "${Math.round(ToneControl.width * 100)}%", style = Forge.rowSub, color = Forge.secondary)
+                }
+                Slider(ToneControl.width, { ToneControl.width(if (it < 0.04f) 0f else it) }, colors = SliderDefaults.colors(thumbColor = Forge.accent, activeTrackColor = Forge.accent))
                 val b = ToneControl.balance
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Balance", Modifier.weight(1f), style = Forge.rowTitle, color = Forge.text)

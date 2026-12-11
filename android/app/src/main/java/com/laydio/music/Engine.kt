@@ -148,7 +148,7 @@ object Engine {
             if (json != null) done(JSONObject(json).getString("kind"))
         }
 
-    fun equalizer(on: Boolean, bands: List<Double>, done: (JSONObject?) -> Unit) = call("equalizer", JSONObject().put("flag", on).put("bands", JSONArray(bands))) { json ->
+    fun equalizer(on: Boolean, bands: List<Double>, pad: List<Double>, done: (JSONObject?) -> Unit) = call("equalizer", JSONObject().put("flag", on).put("bands", JSONArray(bands)).put("pad", JSONArray(pad))) { json ->
         done(json?.let { JSONObject(it) })
     }
 

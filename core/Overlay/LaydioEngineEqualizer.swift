@@ -16,6 +16,7 @@ extension LaydioEngine {
         var s = MusicEqualizerSettings()
         s.enabled = a.flag ?? false
         if let bands = a.bands, bands.count == s.bands.count { s.bands = bands.map { $0.isFinite ? min(12, max(-12, $0)) : 0 } }
+        if let pad = a.pad, pad.count == 2, pad.allSatisfy(\.isFinite) { s.padBass = min(1, max(-1, pad[0])); s.padTreble = min(1, max(-1, pad[1])) }
         let sections = MusicEqualizerMath.sections(s).filter { abs($0.gainDB) > 0.0001 }
         return EqualizerAnswer(
             centres: MusicEqualizerMath.bandCentres,
