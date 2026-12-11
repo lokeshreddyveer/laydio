@@ -56,7 +56,7 @@ object Playback {
     private val listener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
         override fun onPlaybackStateChanged(state: Int) { if (state == Player.STATE_ENDED && !direct) move("next", JSONObject().put("flag", true)) }
-        override fun onPlayerError(error: PlaybackException) { message = "This song would not play." }
+        override fun onPlayerError(error: PlaybackException) { playing = false; message = "This song would not play." }
     }
 
     fun connect(context: Context) {
@@ -135,18 +135,53 @@ object Playback {
     /** A change to the queue that leaves the current song playing. */
     private fun edit(method: String, arguments: JSONObject = JSONObject()) = Engine.queue(method, arguments) { it?.let(::apply) }
 
-    fun playAddress(title: String, subtitle: String, artwork: String?, url: String, from: String) {
+    /** Speed for podcast episodes; songs and live radio always play at normal speed. */
+    var speed by mutableStateOf(1f)
+        private set
+    /** The episode's notes, when its feed gives any. */
+    var notes by mutableStateOf("")
+        private set
+    /** When the sleep timer will pause playback; null when it is off. */
+    var sleepAt by mutableStateOf<Long?>(null)
+        private set
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val sleep = Runnable { player?.pause(); sleepAt = null }
+
+    fun setSleep(minutes: Int) {
+        handler.removeCallbacks(sleep)
+        sleepAt = if (minutes > 0) System.currentTimeMillis() + minutes * 60_000L else null
+        if (minutes > 0) handler.postDelayed(sleep, minutes * 60_000L)
+    }
+
+    fun changeSpeed(to: Float) { speed = to; player?.setPlaybackSpeed(to) }
+
+    fun skip(seconds: Int) { player?.let { it.seekTo((it.currentPosition + seconds * 1000L).coerceAtLeast(0)) } }
+
+    /** Ends a station or episode and takes the player away. */
+    fun close() {
+        request++
+        player?.stop()
+        player?.clearMediaItems()
+        queue = emptyList(); index = 0; direct = false; setSleep(0)
+    }
+
+    /** [kind] is "episode" for a podcast and "live" for a radio station. */
+    fun playAddress(title: String, subtitle: String, artwork: String?, url: String, from: String, kind: String, about: String = "") {
         remember()
         direct = true
         station = null
         sourceName = from
-        val entry = Entry("direct", title, subtitle, artwork, url, url)
+        val entry = Entry(kind, title, subtitle, artwork, url, url)
+        notes = about
         queue = listOf(entry); index = 0; shuffle = false; repeat = "off"; message = null
         request++
         val p = player ?: return
         p.stop()
         val metadata = MediaMetadata.Builder().setTitle(title).setArtist(subtitle).setArtworkUri(artwork?.let(Uri::parse)).build()
-        p.setMediaItem(MediaItem.Builder().setMediaId(url).setUri(url).setMediaMetadata(metadata).build())
+        // Android refuses plain http, and many stations and feeds that list an http address serve the same stream over https.
+        val secure = if (url.startsWith("http://", true)) "https://" + url.substring(7) else url
+        p.setMediaItem(MediaItem.Builder().setMediaId(url).setUri(secure).setMediaMetadata(metadata).build())
+        p.setPlaybackSpeed(if (kind == "episode") speed else 1f)
         p.prepare(); p.play()
     }
 
@@ -175,6 +210,7 @@ object Playback {
             StreamHeaders.byAddress[stream.url] = stream.headers
             val metadata = MediaMetadata.Builder().setTitle(track.title).setArtist(track.subtitle).setArtworkUri(track.artwork?.let(Uri::parse)).build()
             p.setMediaItem(MediaItem.Builder().setMediaId(stream.url).setUri(stream.url).setMediaMetadata(metadata).build())
+            p.setPlaybackSpeed(1f)
             p.prepare()
             p.play()
             loaded = track
@@ -190,7 +226,8 @@ object Playback {
         if (track.kind == "track" && ms > 5_000) Engine.library("played", JSONObject().put("track", JSONObject(track.raw)).put("ms", ms)) { Model.library = it }
     }
 
-    fun toggle() { player?.let { if (it.isPlaying) it.pause() else it.play() } }
+    /** After a failure the player is idle, so Play prepares it again before playing. */
+    fun toggle() { player?.let { if (it.isPlaying) it.pause() else { if (it.playbackState == Player.STATE_IDLE) { message = null; it.prepare() }; it.play() } } }
     fun seek(ms: Long) { player?.seekTo(ms) }
 
     fun next() { if (!direct) move("next") }

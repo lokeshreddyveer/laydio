@@ -113,7 +113,7 @@ fun RadioScreen() {
             if (list == null) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
             else if (list.isEmpty()) item { Text(if (failed) "The radio directory could not be reached." else "No stations found.", Modifier.padding(24.dp), color = Forge.secondary) }
             items(list.orEmpty()) { s ->
-                Row(Modifier.fillMaxWidth().clickable { Playback.playAddress(s.name, s.facts.ifEmpty { "Live radio" }, s.artwork, s.url, "Radio") }.padding(start = 20.dp, end = 12.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().clickable { Playback.playAddress(s.name, s.facts.ifEmpty { "Live radio" }, s.artwork, s.url, "Radio", "live") }.padding(start = 20.dp, end = 12.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Artwork(s.artwork, 54.dp)
                     Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
                         Text(s.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = Forge.rowTitle, color = Forge.text)
@@ -165,7 +165,7 @@ fun ShowScreen(state: ShowState) {
             }
         }
         items(page.episodes) { e ->
-            Row(Modifier.fillMaxWidth().clickable { Playback.playAddress(e.title, page.title, e.artwork ?: page.artwork, e.audio, page.title) }.padding(start = 20.dp, end = 12.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().clickable { Playback.playAddress(e.title, page.title, e.artwork ?: page.artwork, e.audio, page.title, "episode", e.summary) }.padding(start = 20.dp, end = 12.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(e.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = Forge.rowTitle, color = Forge.text)
                     val minutes = e.seconds?.let { "${it / 60} min" }

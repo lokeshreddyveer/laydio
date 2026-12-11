@@ -9,7 +9,10 @@ import okhttp3.OkHttpClient
 object Pictures {
     fun init(context: Context) {
         val client = OkHttpClient.Builder().addInterceptor { chain ->
-            chain.proceed(chain.request().newBuilder().header("User-Agent", "Laydio/1.0 (music player app)").build())
+            val request = chain.request()
+            // Plain http is refused by Android, so a picture listed that way is asked for over https.
+            val url = if (request.url.isHttps) request.url else request.url.newBuilder().scheme("https").build()
+            chain.proceed(request.newBuilder().url(url).header("User-Agent", "Laydio/1.0 (music player app)").build())
         }.build()
         Coil.setImageLoader(ImageLoader.Builder(context).okHttpClient(client).build())
     }

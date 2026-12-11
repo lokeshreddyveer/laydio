@@ -63,8 +63,8 @@ private fun time(ms: Long) = "%d:%02d".format(ms / 60_000, ms / 1_000 % 60)
 fun NowPlaying(close: () -> Unit) {
     val track = Playback.current ?: return
     BackHandler(onBack = close)
+    if (track.kind != "track") return SpokenNowPlaying(track, close)
     var mode by remember { mutableIntStateOf(0) } // 0 artwork, 1 lyrics, 2 queue
-    var dragging by remember { mutableStateOf<Float?>(null) }
     var lyrics by remember { mutableStateOf<Lyrics?>(null) }
     var loadingLyrics by remember { mutableStateOf(true) }
     var menu by remember { mutableStateOf(false) }
@@ -82,12 +82,11 @@ fun NowPlaying(close: () -> Unit) {
         Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 24.dp)) {
             Row(Modifier.fillMaxWidth().height(52.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(close) { Icon(Icons.Default.KeyboardArrowDown, "Close Now Playing", tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(30.dp)) }
-                if (track.kind != "track") Spacer(Modifier.size(48.dp))
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("PLAYING FROM", fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.1.sp, color = Color.White.copy(alpha = 0.55f))
                     Text(Playback.sourceName ?: track.subtitle, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color.White.copy(alpha = 0.9f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                if (track.kind == "track") Box {
+                Box {
                     IconButton({ menu = true }) { Icon(Icons.Default.MoreHoriz, "More player actions", tint = Color.White.copy(alpha = 0.85f)) }
                     DropdownMenu(menu, { menu = false }, containerColor = Forge.elevated) {
                         DropdownMenuItem({ Text("Play next") }, { Playback.playNext(track); menu = false })
@@ -128,31 +127,10 @@ fun NowPlaying(close: () -> Unit) {
                         Text(track.title, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Text(Playback.message ?: track.subtitle, fontSize = 17.sp, fontWeight = FontWeight.Medium, color = Color.White.copy(alpha = 0.72f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    if (track.kind == "track") Heart(track)
+                    Heart(track)
                 }
             }
-            val length = Playback.duration.coerceAtLeast(1)
-            val fraction = dragging ?: (position.toFloat() / length).coerceIn(0f, 1f)
-            BoxWithConstraints(Modifier.fillMaxWidth().height(28.dp).padding(top = 6.dp)
-                .pointerInput(length) {
-                    detectTapGestures { Playback.seek((it.x / size.width * length).toLong()) }
-                }
-                .pointerInput(length) {
-                    detectHorizontalDragGestures(
-                        onDragStart = { dragging = (it.x / size.width).coerceIn(0f, 1f) },
-                        onDragEnd = { dragging?.let { f -> Playback.seek((f * length).toLong()) }; dragging = null },
-                        onDragCancel = { dragging = null },
-                    ) { change, _ -> dragging = (change.position.x / size.width).coerceIn(0f, 1f) }
-                }, contentAlignment = Alignment.CenterStart) {
-                val h = if (dragging != null) 10.dp else 5.dp
-                Box(Modifier.fillMaxWidth().height(h).clip(CircleShape).background(Color.White.copy(alpha = 0.18f)))
-                Box(Modifier.fillMaxWidth(fraction).height(h).clip(CircleShape).background(if (dragging != null) Forge.accent else Color.White.copy(alpha = 0.85f)))
-            }
-            Row(Modifier.fillMaxWidth()) {
-                Text(time((fraction * length).toLong()), fontSize = 12.sp, color = Color.White.copy(alpha = 0.6f))
-                Spacer(Modifier.weight(1f))
-                Text(time(Playback.duration), fontSize = 12.sp, color = Color.White.copy(alpha = 0.6f))
-            }
+            Scrubber()
             Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                 IconButton(Playback::toggleShuffle) { Icon(Icons.Default.Shuffle, "Shuffle", tint = if (Playback.shuffle) Forge.accent else Color.White) }
                 IconButton(Playback::previous, Modifier.size(56.dp)) { Icon(Icons.Default.SkipPrevious, "Previous", tint = Color.White, modifier = Modifier.size(40.dp)) }
@@ -160,11 +138,39 @@ fun NowPlaying(close: () -> Unit) {
                 IconButton(Playback::next, Modifier.size(56.dp)) { Icon(Icons.Default.SkipNext, "Next", tint = Color.White, modifier = Modifier.size(40.dp)) }
                 IconButton(Playback::cycleRepeat) { Icon(if (Playback.repeat == "one") Icons.Default.RepeatOne else Icons.Default.Repeat, "Repeat", tint = if (Playback.repeat == "off") Color.White else Forge.accent) }
             }
-            if (track.kind == "track") Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                 ModeButton(Icons.Default.FormatQuote, "Lyrics", mode == 1) { mode = if (mode == 1) 0 else 1 }
                 ModeButton(Icons.AutoMirrored.Filled.QueueMusic, "Queue", mode == 2) { mode = if (mode == 2) 0 else 2 }
             }
         }
+    }
+}
+
+@Composable
+internal fun Scrubber() {
+    var dragging by remember { mutableStateOf<Float?>(null) }
+    val position = Playback.clock
+    val length = Playback.duration.coerceAtLeast(1)
+    val fraction = dragging ?: (position.toFloat() / length).coerceIn(0f, 1f)
+    BoxWithConstraints(Modifier.fillMaxWidth().height(28.dp).padding(top = 6.dp)
+        .pointerInput(length) {
+            detectTapGestures { Playback.seek((it.x / size.width * length).toLong()) }
+        }
+        .pointerInput(length) {
+            detectHorizontalDragGestures(
+                onDragStart = { dragging = (it.x / size.width).coerceIn(0f, 1f) },
+                onDragEnd = { dragging?.let { f -> Playback.seek((f * length).toLong()) }; dragging = null },
+                onDragCancel = { dragging = null },
+            ) { change, _ -> dragging = (change.position.x / size.width).coerceIn(0f, 1f) }
+        }, contentAlignment = Alignment.CenterStart) {
+        val h = if (dragging != null) 10.dp else 5.dp
+        Box(Modifier.fillMaxWidth().height(h).clip(CircleShape).background(Color.White.copy(alpha = 0.18f)))
+        Box(Modifier.fillMaxWidth(fraction).height(h).clip(CircleShape).background(if (dragging != null) Forge.accent else Color.White.copy(alpha = 0.85f)))
+    }
+    Row(Modifier.fillMaxWidth()) {
+        Text(time((fraction * length).toLong()), fontSize = 12.sp, color = Color.White.copy(alpha = 0.6f))
+        Spacer(Modifier.weight(1f))
+        Text(time(Playback.duration), fontSize = 12.sp, color = Color.White.copy(alpha = 0.6f))
     }
 }
 
