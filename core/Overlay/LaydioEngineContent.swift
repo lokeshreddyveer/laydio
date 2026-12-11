@@ -71,6 +71,7 @@ extension LaydioEngine {
         case _ where method.hasPrefix("lastfm."): return try await lastFMCall(method, a)
         case _ where method.hasPrefix("listenbrainz."): return try await scrobbleCall(method, a)
         case _ where method.hasPrefix("settings."): return try await settingsCall(method, a)
+        case "picture": return try await pictureCall(a)
         case "podcast.place", "podcast.places", "podcast.progress", "podcast.home", "podcast.follow", "podcast.mark", "podcast.queue", "podcast.next", "podcast.chapters": return try await podcastPlaceCall(method, a)
         case _ where method.hasPrefix("radio.") || method.hasPrefix("podcast.") || method.hasPrefix("explore."): return try await mediaCall(method, a)
         default: throw MusicError.unsupported(method)

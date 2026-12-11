@@ -126,7 +126,10 @@ fun PersonScreen(start: Visit, close: () -> Unit, searchFor: (String) -> Unit) {
                     LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                         items(shelf.entries) { e ->
                             Column(Modifier.width(120.dp).clickable { tap(e) }) {
-                                Artwork(e.image, 120.dp, round = e.kind in peopleKinds)
+                                // Cards the graph has no picture for are looked up as they come on screen.
+                                var found by remember(e.id) { mutableStateOf<String?>(null) }
+                                if (e.image == null) LaunchedEffect(e.id) { Engine.picture(e.id, e.name) { found = it } }
+                                Artwork(e.image ?: found, 120.dp, round = e.kind in peopleKinds)
                                 Text(e.name, Modifier.padding(top = 6.dp), style = Forge.rowSub, color = Forge.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                 if (e.detail.isNotEmpty()) Text(e.detail, style = Forge.rowSub, color = Forge.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }

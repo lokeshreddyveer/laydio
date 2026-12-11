@@ -177,6 +177,11 @@ object Engine {
         done((0 until (list?.length() ?: 0)).mapNotNull { list!!.getJSONObject(it).optJSONObject("artist") })
     }
 
+    /** A picture for a card that came without one, found by the iPhone's rules; null when nothing could be verified. */
+    fun picture(id: String, name: String, done: (String?) -> Unit) = call("picture", JSONObject().put("id", id).put("name", name)) { json ->
+        done(json?.let { JSONObject(it).optString("url").ifEmpty { null } })
+    }
+
     fun podcast(method: String, arguments: JSONObject, done: (String?) -> Unit = {}) = call("podcast.$method", arguments, done)
 
     fun lastFm(method: String, arguments: JSONObject, done: (JSONObject?, String?) -> Unit) = ask({ Native.call("lastfm.$method".toByteArray(), arguments.toString().toByteArray(), it) }) { ok, json ->
