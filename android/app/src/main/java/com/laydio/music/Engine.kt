@@ -155,6 +155,15 @@ object Engine {
         if (ok) done(JSONObject(json), null) else done(null, json)
     }
 
+    fun stats(range: String, done: (ListeningStats?) -> Unit) = call("stats", JSONObject().put("mode", range)) { json ->
+        done(json?.let {
+            val o = JSONObject(it)
+            ListeningStats(o.getLong("seconds"), o.getInt("plays"), o.getInt("songs"), o.getInt("artists"), o.getInt("streak"), o.getInt("bestStreak"),
+                o.getJSONArray("topSongs").objects().map { s -> entry("track", s.getJSONObject("track")) to s.getInt("plays") },
+                o.getJSONArray("topArtists").objects().map { a -> a.getString("name") to a.getInt("plays") })
+        })
+    }
+
     fun stations(mode: String, name: String = "", done: (List<Station>?) -> Unit) = call("radio.list", JSONObject().put("mode", mode).put("name", name)) { json ->
         done(json?.let { JSONArray(it).objects().map { o ->
             val facts = listOfNotNull(o.optString("country").ifEmpty { null }, o.optJSONArray("tags")?.let { t -> (0 until minOf(2, t.length())).joinToString(", ") { t.getString(it) } }?.ifEmpty { null }).joinToString(" · ")

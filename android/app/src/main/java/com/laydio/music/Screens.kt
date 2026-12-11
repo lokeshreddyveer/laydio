@@ -34,7 +34,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 
-private enum class Place { Listen, Explore, Radio, Podcasts, Library, Search, Sources, Downloads, Equalizer, Settings }
+private enum class Place { Listen, Explore, Radio, Podcasts, Library, Search, Sources, Downloads, Equalizer, Settings, Stats }
 
 private val tabs = listOf(Place.Listen to ("Listen Now" to Icons.Default.PlayCircle), Place.Explore to ("Explore" to Icons.Default.Explore), Place.Radio to ("Radio" to Icons.Default.Sensors), Place.Podcasts to ("Podcasts" to Icons.Default.Mic), Place.Library to ("Your Library" to Icons.Default.LibraryMusic))
 
@@ -54,7 +54,7 @@ fun App() {
             Row(Modifier.fillMaxWidth().padding(start = if (deep) 4.dp else 20.dp, end = 8.dp, top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (deep) IconButton({ back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Forge.text) }
                 Text(
-                    when { deep -> ""; place == Place.Listen -> "Listen Now"; place == Place.Explore -> "Explore"; place == Place.Radio -> "Radio"; place == Place.Podcasts -> "Podcasts"; place == Place.Library -> "Your Library"; place == Place.Search -> "Search"; place == Place.Downloads -> "Downloads"; place == Place.Equalizer -> "Equalizer"; place == Place.Settings -> "Settings"; else -> "Sources" },
+                    when { deep -> ""; place == Place.Listen -> "Listen Now"; place == Place.Explore -> "Explore"; place == Place.Radio -> "Radio"; place == Place.Podcasts -> "Podcasts"; place == Place.Library -> "Your Library"; place == Place.Search -> "Search"; place == Place.Downloads -> "Downloads"; place == Place.Equalizer -> "Equalizer"; place == Place.Settings -> "Settings"; place == Place.Stats -> "Stats"; else -> "Sources" },
                     Modifier.weight(1f), style = Forge.pageTitle, color = Forge.text, maxLines = 1,
                 )
                 if (!deep && place != Place.Search) IconButton({ place = Place.Search }) { Icon(Icons.Default.Search, "Search", tint = Forge.text) }
@@ -63,6 +63,7 @@ fun App() {
                     IconButton({ menu = true }) { Icon(Icons.Default.MoreHoriz, "More", tint = Forge.text) }
                     DropdownMenu(menu, { menu = false }, containerColor = Forge.elevated) {
                         DropdownMenuItem({ Text("Downloads") }, { menu = false; Model.pages.clear(); Model.shows.clear(); place = Place.Downloads })
+                        DropdownMenuItem({ Text("Stats") }, { menu = false; Model.pages.clear(); Model.shows.clear(); place = Place.Stats })
                         DropdownMenuItem({ Text("Settings") }, { menu = false; Model.pages.clear(); Model.shows.clear(); place = Place.Settings })
                     }
                 }
@@ -79,6 +80,7 @@ fun App() {
                     place == Place.Library -> LibraryScreen()
                     place == Place.Downloads -> DownloadsScreen()
                     place == Place.Equalizer -> EqualizerScreen()
+                    place == Place.Stats -> StatsScreen()
                     place == Place.Settings -> SettingsScreen({ place = Place.Equalizer }, { Model.loadSources(); place = Place.Sources }, { place = Place.Downloads })
                     else -> SourcesScreen()
                 }

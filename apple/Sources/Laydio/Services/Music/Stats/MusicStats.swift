@@ -158,6 +158,8 @@ struct MusicStatsReport: Sendable {
 
 // MARK: - Store
 
+// The store follows the Apple player, which the Android and Windows engine does not have; they use the counting above on their own history.
+#if !LAYDIO_CORE
 @MainActor @Observable
 final class MusicStats {
     static let shared = MusicStats(directory: MusicStorage.root)
@@ -302,6 +304,7 @@ final class MusicStats {
         revision += 1
     }
 }
+#endif
 
 enum MusicStatsEngine {
     struct Cell { var idx: Int; var day: Int; var hour: Int; var uid: String; var plays: Int; var secs: Int }

@@ -551,6 +551,7 @@ Services/Music/Sonic/SonicModels.swift
 Services/Music/Sources/AddonAudioProvider.swift
 Services/Music/Sources/AddonStore.swift
 Services/Music/Sources/MusicSourceChain.swift
+Services/Music/Stats/MusicStats.swift
 Services/Music/Sync/MusicCloudSync.swift
 Services/Music/Sync/MusicSyncMerge.swift
 Services/Music/Theme/MusicAdaptiveColor.swift

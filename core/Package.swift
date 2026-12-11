@@ -19,7 +19,7 @@ let package = Package(
                 .product(name: "Crypto", package: "swift-crypto", condition: .when(platforms: [.android, .windows, .linux])),
             ],
             path: "Sources/LaydioCore",
-            swiftSettings: [.swiftLanguageMode(.v6)]
+            swiftSettings: [.swiftLanguageMode(.v6), .define("LAYDIO_CORE")]
         ),
     ]
 )
