@@ -19,7 +19,7 @@ import androidx.compose.ui.unit.dp
 import org.json.JSONObject
 
 private val tabs = listOf("Discover", "Charts", "Browse", "Worldwide")
-private val countries = listOf("us" to "United States", "in" to "India", "gb" to "United Kingdom", "br" to "Brazil", "mx" to "Mexico", "de" to "Germany", "fr" to "France",
+internal val countries = listOf("us" to "United States", "in" to "India", "gb" to "United Kingdom", "br" to "Brazil", "mx" to "Mexico", "de" to "Germany", "fr" to "France",
     "jp" to "Japan", "kr" to "South Korea", "id" to "Indonesia", "es" to "Spain", "it" to "Italy", "ca" to "Canada", "au" to "Australia", "tr" to "Turkey",
     "ng" to "Nigeria", "za" to "South Africa", "ar" to "Argentina", "sa" to "Saudi Arabia", "ph" to "Philippines")
 private val genres = listOf("Pop", "Hip-Hop", "Rock", "Electronic", "R&B", "Latin", "Country", "Jazz", "Classical", "Metal", "Indie", "Dance", "Reggae", "Folk", "Blues", "Soul", "K-Pop", "Bollywood", "Afrobeats", "Lo-fi")

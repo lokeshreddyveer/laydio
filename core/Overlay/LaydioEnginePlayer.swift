@@ -42,7 +42,7 @@ extension LaydioEngine {
 
     /// The next song, as when one ends (`auto`) or when Next is tapped. Near the end, endless playback adds similar songs first.
     private func advance(auto: Bool) async -> QueueAnswer {
-        if queue.firstAutoplayIndex == nil, let cur = queue.index, queue.entries.count - cur <= 2, queue.repeatMode == .off, let track = queue.current?.track {
+        if library.settings.endlessPlayback, queue.firstAutoplayIndex == nil, let cur = queue.index, queue.entries.count - cur <= 2, queue.repeatMode == .off, let track = queue.current?.track {
             let known = Set(queue.entries.map(\.track.uid))
             let fresh = await more(track).filter { !known.contains($0.uid) }
             queue.append(fresh, auto: true)
