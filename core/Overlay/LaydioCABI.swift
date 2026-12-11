@@ -25,7 +25,11 @@ public func laydio_start(_ dataDirectory: UnsafePointer<CChar>, _ certificates: 
     setenv("CFFIXED_USER_HOME", home, 1)
     if let certificates { setenv("URLSessionCertificateAuthorityInfoFile", certificates, 1) }
 #endif
-    MainActor.assumeIsolated { LaydioEngine.shared.start(directory: URL(fileURLWithPath: home, isDirectory: true)) }
+    MainActor.assumeIsolated {
+        let directory = URL(fileURLWithPath: home, isDirectory: true)
+        LaydioPreferencesFile.load(from: directory)
+        LaydioEngine.shared.start(directory: directory)
+    }
 }
 
 /// Runs waiting main-thread work. The host calls this on its main thread while requests are outstanding.
@@ -43,7 +47,7 @@ public func laydio_sources(_ context: UnsafeMutableRawPointer?, _ callback: Layd
 @_cdecl("laydio_set_source")
 public func laydio_set_source(_ id: UnsafePointer<CChar>, _ enabled: Int32) {
     let id = String(cString: id)
-    Task { @MainActor in LaydioEngine.shared.setSource(id, enabled: enabled != 0) }
+    Task { @MainActor in LaydioEngine.shared.setSource(id, enabled: enabled != 0); LaydioPreferencesFile.save() }
 }
 
 @_cdecl("laydio_search")
@@ -73,7 +77,9 @@ public func laydio_call(_ method: UnsafePointer<CChar>, _ arguments: UnsafePoint
     Task { @MainActor in
         do {
             let a = try MusicJSONCoding.makeDecoder().decode(LaydioEngine.Arguments.self, from: data)
-            reply.send(try await LaydioEngine.shared.call(method, a))
+            let answer = try await LaydioEngine.shared.call(method, a)
+            LaydioPreferencesFile.save()
+            reply.send(answer)
         } catch {
             reply.send(false, String(describing: error))
         }
