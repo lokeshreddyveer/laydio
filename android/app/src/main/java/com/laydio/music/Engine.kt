@@ -148,6 +148,10 @@ object Engine {
             if (json != null) done(JSONObject(json).getString("kind"))
         }
 
+    fun importEqualizer(text: String, done: (JSONObject?) -> Unit) = call("equalizer.import", JSONObject().put("query", text)) { json ->
+        done(json?.let { JSONObject(it) })
+    }
+
     fun equalizer(on: Boolean, bands: List<Double>, pad: List<Double>, done: (JSONObject?) -> Unit) = call("equalizer", JSONObject().put("flag", on).put("bands", JSONArray(bands)).put("pad", JSONArray(pad))) { json ->
         done(json?.let { JSONObject(it) })
     }

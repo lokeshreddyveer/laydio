@@ -210,6 +210,42 @@ class ToneProcessor : BaseAudioProcessor() {
     override fun onReset() { applied = null; filters = emptyList(); state = DoubleArray(0) }
 }
 
+/** Reads a preset file (AutoEQ and other parametric text files) and sets the seven bands to match it. */
+@Composable
+private fun ImportPreset() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var said by remember { mutableStateOf<String?>(null) }
+    val pick = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { address ->
+        if (address == null) return@rememberLauncherForActivityResult
+        kotlin.concurrent.thread {
+            // At most 1 MiB is read; a preset is a few lines.
+            val text = runCatching {
+                context.contentResolver.openInputStream(address)!!.use { input ->
+                    val bytes = ByteArray(1_048_577)
+                    var length = 0
+                    while (length < bytes.size) { val n = input.read(bytes, length, bytes.size - length); if (n < 0) break; length += n }
+                    check(length < bytes.size)
+                    String(bytes, 0, length)
+                }
+            }.getOrNull()
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                if (text == null) said = "That file could not be read, or is too large."
+                else Engine.importEqualizer(text) { o ->
+                    if (o == null) { said = "No equalizer filters were found in that file."; return@importEqualizer }
+                    val bands = o.getJSONArray("bands")
+                    ToneControl.set((0 until bands.length()).map { bands.getDouble(it) })
+                    val n = o.getInt("filters")
+                    said = "Imported $n ${if (n == 1) "filter" else "filters"}." + if (o.getBoolean("approximated")) " The seven bands only approximate this file." else ""
+                }
+            }
+        }
+    }
+    Column(Modifier.padding(horizontal = 12.dp)) {
+        TextButton({ pick.launch(arrayOf("text/*", "application/octet-stream")) }) { Text("Import a preset file…", color = Forge.accent) }
+        said?.let { Text(it, Modifier.padding(horizontal = 12.dp), style = Forge.rowSub, color = Forge.secondary) }
+    }
+}
+
 /** Right adds bass, up adds treble; the corners are 9 dB. */
 @Composable
 private fun TonePad() {
@@ -269,6 +305,7 @@ fun EqualizerScreen() {
             }
         }
         item { TextButton({ ToneControl.set(List(7) { 0.0 }) }, Modifier.padding(horizontal = 12.dp)) { Text("Reset", color = Forge.accent) } }
+        item { ImportPreset() }
         item { TonePad() }
         item {
             Column(Modifier.padding(horizontal = 20.dp)) {

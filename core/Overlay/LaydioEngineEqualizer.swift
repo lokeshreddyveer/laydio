@@ -12,6 +12,14 @@ extension LaydioEngine {
         var sections: [EqualizerSection]
     }
 
+    struct EqualizerImportAnswer: Encodable, Sendable { var bands: [Double], filters: Int, approximated: Bool }
+
+    /// A preset file in the common parametric text format (AutoEQ and others), fitted to the seven bands as on iPhone. `query` is the file's text.
+    func equalizerImportCall(_ a: Arguments) throws -> any Encodable & Sendable {
+        let result = try MusicEqualizerImport.fit(try need(a.query))
+        return EqualizerImportAnswer(bands: result.bands, filters: result.filterCount, approximated: result.approximated)
+    }
+
     func equalizerCall(_ a: Arguments) -> any Encodable & Sendable {
         var s = MusicEqualizerSettings()
         s.enabled = a.flag ?? false

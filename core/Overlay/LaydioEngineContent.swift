@@ -64,6 +64,7 @@ extension LaydioEngine {
         case "radio.station": return try await radioCall(method, a)
         case "radio.saved", "radio.remove", "radio.thumb": return try stationsCall(method, a)
         case "equalizer": return equalizerCall(a)
+        case "equalizer.import": return try equalizerImportCall(a)
         case "song.credits": return try await creditsCall(a)
         case _ where method.hasPrefix("server."): return try await serverCall(method, a)
         case "person": return try await personCall(a)
