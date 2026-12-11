@@ -8,6 +8,8 @@ extension LaydioEngine {
         var genreShelves: [HomeSection] = []
         var languageSongs: [String: [HomeItem]] = [:]
         var playlists: [HomeItem] = []
+        /// Related artists of two of the person's artists, with songs and albums of theirs.
+        var adjacent: [HomeItem] = []
     }
 
     private static var extrasKept: (key: String, at: Date, extras: HomeExtras)?
@@ -26,8 +28,9 @@ extension LaydioEngine {
         async let genres = genreShelves(taste)
         async let languages = languageSongs(taste)
         async let playlists = playlists(for: taste)
-        let found = await HomeExtras(releases: releases, genreShelves: genres, languageSongs: languages, playlists: playlists)
-        if !found.releases.isEmpty || !found.genreShelves.isEmpty || !found.languageSongs.isEmpty || !found.playlists.isEmpty { Self.extrasKept = (key, Date(), found) }
+        async let adjacent = adjacentItems(taste, followed: followed)
+        let found = await HomeExtras(releases: releases, genreShelves: genres, languageSongs: languages, playlists: playlists, adjacent: adjacent)
+        if !found.adjacent.isEmpty || !found.releases.isEmpty || !found.genreShelves.isEmpty || !found.languageSongs.isEmpty || !found.playlists.isEmpty { Self.extrasKept = (key, Date(), found) }
         return found
     }
 
@@ -40,6 +43,47 @@ extension LaydioEngine {
             for await album in group { if let album { out.append(album) } }
             return out
         }
+    }
+
+    /// The two artists are drawn anew each time (one played more is likelier), so the shelf is not always about the same two.
+    private func adjacentItems(_ taste: HomeTaste, followed: [MusicArtist]) async -> [HomeItem] {
+        var seeds: [MusicArtist] = []
+        var seen = Set<String>()
+        for f in followed where !f.id.isEmpty && seen.insert(HomeKeys.fold(f.name)).inserted { seeds.append(f) }
+        for a in taste.artists where !a.ref.id.isEmpty && seen.insert(a.key).inserted { seeds.append(MusicArtist(id: a.ref.id, providerID: a.providerID, name: a.name, thumbnails: a.ref.thumbnails)) }
+        guard !seeds.isEmpty else { return [] }
+        var rng = HomeRandom.child(of: UInt64.random(in: 1...UInt64.max), "adjacent-lead")
+        var out: [HomeItem] = []
+        for seed in HomeRandom.sample(Array(seeds.prefix(16)), count: 2, weight: { 1 + taste.artistWeight(named: $0.name) }, using: &rng) {
+            out += await neighbours(of: seed, taste: taste)
+        }
+        var keys = Set<String>()
+        return out.filter { item in
+            let own = item.keys.isEmpty ? [item.id] : item.keys
+            guard own.allSatisfy({ !keys.contains($0) }) else { return false }
+            keys.formUnion(own)
+            return true
+        }
+    }
+
+    private func neighbours(of seed: MusicArtist, taste: HomeTaste) async -> [HomeItem] {
+        guard let own = registry.metadataProvider(id: seed.providerID) else { return [] }
+        var related = (try? await MusicStreamResolver.withDeadline(6) { try await own.relatedArtists(id: seed.id) }) ?? []
+        var source = own
+        // Some sources have no neighbours at all: another one that knows the same artist is asked.
+        if related.isEmpty, let other = await MusicArtistReleases.related(for: seed, using: registry.metadata, deadline: 6) { related = other.artists; source = other.provider }
+        let fresh = related.filter { !$0.name.isEmpty && !taste.isFamiliar(artistKey: HomeKeys.fold($0.name)) && !MusicCompilationArtist.isCompilation($0.name) }.prefix(10)
+        var items = fresh.map { HomeItem.make($0).adjacent(to: seed.name) }
+        for artist in fresh.prefix(4) {
+            let tracks = (try? await MusicStreamResolver.withDeadline(6) { [source] in try await source.artistTopTracks(id: artist.id) }) ?? []
+            items += tracks.filter { !$0.title.isEmpty && !library.isBlacklisted($0) }.prefix(3).map { HomeItem.make($0).adjacent(to: seed.name) }
+        }
+        for artist in fresh.prefix(3) {
+            let albums = (try? await MusicStreamResolver.withDeadline(6) { [source] in try await source.artistAlbums(id: artist.id, page: nil) })?.items ?? []
+            let usable = albums.filter { !$0.title.isEmpty && !$0.thumbnails.isEmpty && !$0.artists.contains { library.isBlacklisted(artist: $0) } }
+            items += usable.sorted { ($0.releaseDate ?? "") > ($1.releaseDate ?? "") }.prefix(2).map { HomeItem.make($0).adjacent(to: seed.name) }
+        }
+        return items
     }
 
     private func search(_ words: String, on source: any MusicMetadataProvider) async -> [MusicTrack] {

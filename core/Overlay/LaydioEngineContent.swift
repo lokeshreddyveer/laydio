@@ -120,6 +120,7 @@ extension LaydioEngine {
         signals.genreShelves = extras.genreShelves
         signals.languageSongs = extras.languageSongs
         signals.playlistsForYou = extras.playlists
+        signals.adjacent = extras.adjacent
         var ctx = HomeContext()
         ctx.seed = UInt64.random(in: 1...UInt64.max)
         let (input, context) = (signals, ctx)
