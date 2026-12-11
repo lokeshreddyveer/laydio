@@ -37,7 +37,7 @@ extension LaydioEngine {
         case "library": break
         case "like": library.toggleLike(try need(a.track))
         case "played": library.recordPlay(try need(a.track), playedMs: a.ms ?? 0)
-        case "newPlaylist": _ = library.createPlaylist(name: try need(a.name), tracks: a.track.map { [$0] } ?? [])
+        case "newPlaylist": _ = library.createPlaylist(name: try need(a.name), tracks: a.tracks ?? a.track.map { [$0] } ?? [])
         case "addToPlaylist": _ = library.add([try need(a.track)], to: try playlistID(a))
         case "removeFromPlaylist": library.remove(at: IndexSet(integer: try need(a.index)), from: try playlistID(a))
         case "deletePlaylist": library.delete(try playlistID(a))

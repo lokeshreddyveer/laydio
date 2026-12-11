@@ -29,6 +29,9 @@ class MainActivity : ComponentActivity() {
 
 /** An opened album, artist or playlist. [sections] is null while it loads. */
 class Page(val entry: Entry) {
+    /** Set when the page is an Explore collection: the collection, and the others to suggest beside it. */
+    var collection: Collection? = null
+    var related: List<Collection> = emptyList()
     var sections by mutableStateOf<List<Section>?>(null)
     var failed by mutableStateOf(false)
 }
@@ -91,8 +94,10 @@ object Model {
         Engine.sections("find", JSONObject().put("query", text)) { if (text == query.trim()) extras = it.orEmpty() }
     }
 
-    fun openCollection(c: Collection) {
+    fun openCollection(c: Collection, siblings: List<Collection> = emptyList()) {
         val page = Page(Entry("collection", c.title, c.source, c.artwork, c.id, c.id))
+        page.collection = c
+        page.related = siblings.filter { it.category == c.category && it.id != c.id }.take(12)
         pages.add(page)
         Engine.items("explore.collection", JSONObject().put("id", c.id)) { page.sections = listOf(Section("", it.orEmpty())); page.failed = it == null }
     }
@@ -116,6 +121,7 @@ object Model {
     fun keep(entry: Entry) = change(if (entry.kind == "artist") "follow" else "saveAlbum", JSONObject().put(entry.kind, JSONObject(entry.raw)))
     fun newPlaylist(name: String, track: Entry?) = change("newPlaylist", JSONObject().put("name", name).apply { track?.let { put("track", JSONObject(it.raw)) } })
     fun add(track: Entry, to: Playlist) = change("addToPlaylist", JSONObject().put("id", to.id).put("track", JSONObject(track.raw)))
+    fun newPlaylist(name: String, tracks: List<Entry>) = change("newPlaylist", JSONObject().put("name", name).put("tracks", org.json.JSONArray(tracks.map { JSONObject(it.raw) })))
     fun delete(playlist: Playlist) = change("deletePlaylist", JSONObject().put("id", playlist.id))
 
     fun loadSources() = Engine.sources { sources = it }

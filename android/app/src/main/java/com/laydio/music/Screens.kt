@@ -70,7 +70,7 @@ fun App() {
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 when {
-                    page != null -> PageScreen(page)
+                    page != null -> if (page.collection != null) CollectionScreen(page) else PageScreen(page)
                     show != null -> ShowScreen(show)
                     place == Place.Explore -> ExploreScreen { Model.query = it; Model.search(); place = Place.Search }
                     place == Place.Radio -> RadioScreen()

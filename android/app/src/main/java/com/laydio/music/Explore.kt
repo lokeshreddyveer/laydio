@@ -100,10 +100,12 @@ private fun Chart(region: String, name: String, onRegion: (String) -> Unit) {
     }
 }
 
-private fun categoryTitle(raw: String) = when (raw) {
-    "editorial" -> "Editorial"; "genres" -> "Genres"; "languages" -> "Languages"; "moods" -> "Moods"; "activities" -> "Activities"; "eras" -> "Eras"
-    "cultures" -> "Cultures"; "soundtracks" -> "Soundtracks"; "classicalTraditional" -> "Classical"; "independent" -> "Independent"; "seasonal" -> "Seasonal"
-    "popular" -> "Popular"; "themed" -> "Themed"; "topArtists" -> "Top artists"; "trending" -> "Trending"; "mostListened" -> "Most listened"
+/** The iPhone's category names (`ExploreCollectionCategory`). */
+internal fun categoryTitle(raw: String) = when (raw) {
+    "popular" -> "Popular playlists"; "releasedByDate" -> "Released"; "newAlbums" -> "New albums"; "newSingles" -> "New singles"; "newEPs" -> "New EPs"
+    "newSoundtracks" -> "New soundtracks"; "upcoming" -> "Upcoming releases"; "fromArtists" -> "From artists"; "reissues" -> "Reissues and editions"
+    "topArtists" -> "Top artists"; "mostListened" -> "Most listened"; "onTheCharts" -> "On the charts"; "themed" -> "Themed mixes"; "cultures" -> "Music cultures"
+    "classicalTraditional" -> "Classical and traditional"; "independent" -> "Independent music"; "seasonal" -> "Seasonal and special"
     else -> raw.replaceFirstChar { it.uppercase() }
 }
 
@@ -135,7 +137,7 @@ private fun Browse(openSearch: (String) -> Unit) {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     pair.forEachIndexed { col, c ->
                         val tint = Color(tints[(row * 2 + col) % tints.size])
-                        Box(Modifier.weight(1f).height(110.dp).clip(RoundedCornerShape(14.dp)).background(Brush.linearGradient(listOf(tint.copy(alpha = 0.85f), tint.copy(alpha = 0.35f)))).clickable { Model.openCollection(c) }) {
+                        Box(Modifier.weight(1f).height(110.dp).clip(RoundedCornerShape(14.dp)).background(Brush.linearGradient(listOf(tint.copy(alpha = 0.85f), tint.copy(alpha = 0.35f)))).clickable { Model.openCollection(c, list) }) {
                             if (c.artwork != null) BoxWithConstraints(Modifier.matchParentSize()) { Artwork(c.artwork, maxWidth) }
                             Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.7f)))))
                             Text(c.title, Modifier.align(Alignment.BottomStart).padding(12.dp), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, color = Color.White, maxLines = 2)
