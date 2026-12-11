@@ -184,6 +184,8 @@ object Engine {
             })
         }
 
+    fun server(method: String, arguments: JSONObject, done: (JSONObject?) -> Unit) = call("server.$method", arguments) { json -> done(json?.let { JSONObject(it) }) }
+
     fun stats(range: String, done: (ListeningStats?) -> Unit) = call("stats", JSONObject().put("mode", range)) { json ->
         done(json?.let {
             val o = JSONObject(it)

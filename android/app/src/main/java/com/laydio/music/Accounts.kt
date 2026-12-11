@@ -16,7 +16,7 @@ import javax.crypto.spec.GCMParameterSpec
 import org.json.JSONObject
 
 /** Text kept encrypted with a key that never leaves Android's Keystore. */
-private object Secrets {
+internal object Secrets {
     private const val ALIAS = "laydio.accounts"
 
     private fun key(): SecretKey {

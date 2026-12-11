@@ -12,6 +12,7 @@ extension LaydioEngine {
         var mode: String?
         var to: Int?
         var bands: [Double]?
+        var password: String?
     }
 
     struct LibraryAnswer: Encodable, Sendable {
@@ -58,6 +59,7 @@ extension LaydioEngine {
         case "radio.saved", "radio.remove", "radio.thumb": return try stationsCall(method, a)
         case "equalizer": return equalizerCall(a)
         case "song.credits": return try await creditsCall(a)
+        case _ where method.hasPrefix("server."): return try await serverCall(method, a)
         case "person": return try await personCall(a)
         case "film": return try await filmCall(a)
         case "stats": return statsCall(a)

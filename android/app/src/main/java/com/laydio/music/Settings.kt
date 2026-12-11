@@ -30,6 +30,7 @@ fun SettingsScreen(equalizer: () -> Unit, sources: () -> Unit, downloads: () -> 
     var choosing by remember { mutableStateOf(false) }
     var clearing by remember { mutableStateOf(false) }
     var connecting by remember { mutableStateOf(false) }
+    var addingServer by remember { mutableStateOf(false) }
     val read = { o: JSONObject?, error: String? ->
         if (o == null) notice = error ?: "That did not work." else { autoplay = o.getBoolean("autoplay"); country = o.getString("country") }
     }
@@ -80,6 +81,7 @@ fun SettingsScreen(equalizer: () -> Unit, sources: () -> Unit, downloads: () -> 
         item { Group("Content and Sources") }
         item { SettingLink("Music Sources", null, sources) }
         item { Group("Accounts and Scrobbling") }
+        item { SettingLink("Your music server", Servers.list.joinToString { it.label }.ifEmpty { "Subsonic or Navidrome" }, { addingServer = true }) }
         item { SettingLink("ListenBrainz", ListenBrainz.user?.let { "Connected as $it. Songs you listen to are sent there." } ?: "Send your listens to your account", { connecting = true }) }
         item { Group("Storage and Data") }
         item { SettingLink("Downloads", if (Downloads.songs.size == 1) "1 song" else "${Downloads.songs.size} songs", downloads) }
@@ -109,6 +111,7 @@ fun SettingsScreen(equalizer: () -> Unit, sources: () -> Unit, downloads: () -> 
         dismissButton = { TextButton({ clearing = false }) { Text("Cancel") } },
     )
     if (connecting) ListenBrainzDialog { connecting = false }
+    if (addingServer) ServerDialog { addingServer = false }
     notice?.let { AlertDialog(onDismissRequest = { notice = null }, text = { Text(it) }, confirmButton = { TextButton({ notice = null }) { Text("OK") } }) }
 }
 
