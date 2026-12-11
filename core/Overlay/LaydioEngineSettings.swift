@@ -2,7 +2,7 @@ import Foundation
 
 /// Settings, history and backup for the Android and Windows apps, kept in the same library files and backup format as the iPhone app.
 extension LaydioEngine {
-    struct SettingsAnswer: Encodable, Sendable { var autoplay: Bool, country: String, crossfade: Int }
+    struct SettingsAnswer: Encodable, Sendable { var autoplay: Bool, country: String, crossfade: Int, shuffleMode: String }
     struct BackupAnswer: Encodable, Sendable { var text: String }
 
     func settingsCall(_ method: String, _ a: Arguments) async throws -> any Encodable & Sendable {
@@ -10,6 +10,7 @@ extension LaydioEngine {
         case "settings.get": break
         case "settings.autoplay": library.settings.endlessPlayback = a.flag ?? true
         case "settings.crossfade": library.settings.crossfadeSeconds = MusicCrossfade.length(setting: Double(a.to ?? 0))
+        case "settings.shuffleMode": MusicShuffleModeStore.save(MusicShuffleMode(rawValue: a.mode ?? "") ?? .defaultMode)
         case "settings.country":
             if let code = a.name, code.count == 2 {
                 library.settings.countryCode = code.uppercased()
@@ -25,6 +26,7 @@ extension LaydioEngine {
         }
         library.flush()
         return SettingsAnswer(autoplay: library.settings.endlessPlayback, country: library.settings.countryCode.lowercased(),
-                              crossfade: Int(MusicCrossfade.length(setting: library.settings.crossfadeSeconds)))
+                              crossfade: Int(MusicCrossfade.length(setting: library.settings.crossfadeSeconds)),
+                              shuffleMode: MusicShuffleModeStore.load().rawValue)
     }
 }

@@ -52,6 +52,12 @@ object Setup {
     }
 }
 
+private val shuffleModes = listOf(
+    Triple("smart", "Smart shuffle order", "Spreads songs of the same artist, album and language evenly, plays songs you have not heard lately first and leans a little towards your favourites."),
+    Triple("random", "True random", "Every order is equally likely, so an artist can come up several times in a row."),
+    Triple("smartSuggest", "Smart Shuffle with suggestions", "Your own songs in a smart order, with a recommended song after every few of them. Suggestions are marked and you can remove each one."),
+)
+
 private fun JSONArray?.strings() = if (this == null) emptyList() else (0 until length()).map { getString(it) }
 private fun JSONArray?.objects() = if (this == null) emptyList() else (0 until length()).map { getJSONObject(it) }
 
@@ -59,6 +65,7 @@ private val steps = listOf(
     "Your languages" to "Which languages do you listen to? Pick any number, or none.",
     "Your sound" to "Which kinds of music do you like?",
     "Your artists" to "Pick artists you like. You can add one that is not listed.",
+    "How it plays" to "How songs join, and how Shuffle orders them.",
     "Almost there" to "You can change all of this later in Settings.",
 )
 
@@ -102,6 +109,17 @@ private fun Promise(icon: androidx.compose.ui.graphics.vector.ImageVector, title
     }
 }
 
+@Composable
+private fun Choice(title: String, detail: String, on: Boolean, change: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).padding(end = 10.dp)) {
+            Text(title, color = Forge.text, style = Forge.rowTitle)
+            Text(detail, style = Forge.rowSub, color = Forge.secondary)
+        }
+        Switch(on, change, colors = SwitchDefaults.colors(checkedTrackColor = Forge.accent))
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 private fun Steps() {
@@ -116,8 +134,17 @@ private fun Steps() {
     var allLanguages by remember { mutableStateOf(false) }
     var artistQuery by remember { mutableStateOf("") }
     var offered by remember { mutableStateOf<List<JSONObject>?>(null) }
+    var shuffle by remember { mutableStateOf("smart") }
+    var autoplay by remember { mutableStateOf(true) }
+    var crossfade by remember { mutableIntStateOf(0) }
+    // Only what was changed here is written back.
+    var before by remember { mutableStateOf<JSONObject?>(null) }
 
     LaunchedEffect(Unit) {
+        Engine.settings("get") { s, _ ->
+            if (s == null) return@settings
+            before = s; shuffle = s.optString("shuffleMode", "smart"); autoplay = s.optBoolean("autoplay", true); crossfade = s.optInt("crossfade")
+        }
         Engine.taste("get", JSONObject()) { o ->
             val p = o?.optJSONObject("prefs") ?: return@taste
             languages.addAll(p.optJSONArray("languages").strings())
@@ -206,6 +233,26 @@ private fun Steps() {
                         }
                     }
                 }
+                3 -> {
+                    Text("Shuffle", style = Forge.sectionTitle, color = Forge.text)
+                    shuffleModes.forEach { (id, name, detail) ->
+                        val on = shuffle == id
+                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(if (on) Forge.accent.copy(alpha = 0.16f) else Forge.elevated).clickable { shuffle = id }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f).padding(end = 10.dp)) {
+                                Text(name, color = Forge.text, style = Forge.rowTitle)
+                                Text(detail, style = Forge.rowSub, color = Forge.secondary)
+                            }
+                            if (on) Icon(Icons.Default.CheckCircle, "Chosen", tint = Forge.accent)
+                        }
+                    }
+                    Text("Playback", Modifier.padding(top = 12.dp), style = Forge.sectionTitle, color = Forge.text)
+                    Choice("Autoplay", "Keeps similar music coming when the queue runs low.", autoplay) { autoplay = it }
+                    Choice("Crossfade", "Songs flow into each other without a gap.", crossfade > 0) { crossfade = if (it) 5 else 0 }
+                    if (crossfade > 0) Row(verticalAlignment = Alignment.CenterVertically) {
+                        Slider(crossfade.toFloat(), { crossfade = Math.round(it) }, Modifier.weight(1f), valueRange = 1f..10f, steps = 8)
+                        Text("$crossfade s", Modifier.padding(start = 12.dp), color = Forge.secondary)
+                    }
+                }
                 else -> {
                     val parts = listOfNotNull(
                         languages.size.takeIf { it > 0 }?.let { if (it == 1) "1 language" else "$it languages" },
@@ -222,7 +269,15 @@ private fun Steps() {
             if (step > 0) IconButton({ step-- }, Modifier.size(52.dp).clip(CircleShape).background(Forge.elevated)) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Forge.text) }
             Button({
                 if (step < steps.lastIndex) step++
-                else Engine.taste("save", JSONObject().put("taste", chosen())) { Setup.close(); Model.home = null; Model.loadHome() }
+                else {
+                    before?.let { was ->
+                        val written = { _: JSONObject?, _: String? -> Playback.refresh() }
+                        if (shuffle != was.optString("shuffleMode")) Engine.settings("shuffleMode", JSONObject().put("mode", shuffle), written)
+                        if (autoplay != was.optBoolean("autoplay")) Engine.settings("autoplay", JSONObject().put("flag", autoplay), written)
+                        if (crossfade != was.optInt("crossfade")) Engine.settings("crossfade", JSONObject().put("to", crossfade), written)
+                    }
+                    Engine.taste("save", JSONObject().put("taste", chosen())) { Setup.close(); Model.home = null; Model.loadHome() }
+                }
             }, Modifier.weight(1f).height(52.dp), colors = ButtonDefaults.buttonColors(containerColor = Forge.text, contentColor = Color.Black), shape = CircleShape) {
                 Text(if (step == steps.lastIndex) "Start listening" else "Continue", fontWeight = FontWeight.SemiBold)
             }
