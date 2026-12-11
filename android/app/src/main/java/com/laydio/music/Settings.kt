@@ -81,6 +81,7 @@ fun SettingsScreen(equalizer: () -> Unit, sources: () -> Unit, downloads: () -> 
         item { SettingLink("Region", countries.firstOrNull { it.first == country }?.second ?: if (country.length == 2 && country.all { it.isLetter() }) country.uppercase() else "Not set", { choosing = true }) }
         item { Group("Content and Sources") }
         item { SettingLink("Music Sources", null, sources) }
+        item { SettingLink("Set up again", "Languages, genres and artists you like", { Setup.open() }) }
         item { Group("Accounts and Scrobbling") }
         item { SettingLink("Your music server", Servers.list.joinToString { it.label }.ifEmpty { "Subsonic or Navidrome" }, { addingServer = true }) }
         item { SettingLink("Last.fm", LastFm.user?.let { "Connected as $it. Songs you listen to are sent there." } ?: "Send your listens to your account", { lastFm = true }) }

@@ -96,6 +96,7 @@ fun App() {
         }
         Model.info?.let { song -> SongInfoScreen(song, { Model.info = null }) { visit -> Model.person = visit } }
         Model.person?.let { visit -> PersonScreen(visit, { Model.person = null }, searchFor) }
+        if (Setup.showing) SetupScreen()
     }
 }
 

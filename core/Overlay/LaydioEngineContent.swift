@@ -13,6 +13,7 @@ extension LaydioEngine {
         var to: Int?
         var bands: [Double]?
         var password: String?
+        var taste: MusicTastePrefs?
     }
 
     struct LibraryAnswer: Encodable, Sendable {
@@ -63,6 +64,7 @@ extension LaydioEngine {
         case "person": return try await personCall(a)
         case "film": return try await filmCall(a)
         case "stats": return statsCall(a)
+        case _ where method.hasPrefix("taste."): return try await tasteCall(method, a)
         case _ where method.hasPrefix("lastfm."): return try await lastFMCall(method, a)
         case _ where method.hasPrefix("listenbrainz."): return try await scrobbleCall(method, a)
         case _ where method.hasPrefix("settings."): return try await settingsCall(method, a)
@@ -99,6 +101,7 @@ extension LaydioEngine {
     /// own shelves follow, as on iPhone for a listener with little history.
     private func home() async -> [Section] {
         var out: [Section] = []
+        _ = taste()   // publishes the chosen languages before anything is ranked
         var signals = HomeSignals()
         signals.history = library.history
         signals.allHistory = library.history

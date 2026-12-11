@@ -46,6 +46,7 @@ object Model {
         ToneControl.init(context.applicationContext)
         ListenBrainz.init(context.applicationContext)
         LastFm.init(context.applicationContext)
+        Setup.init(context.applicationContext)
         Pictures.init(context.applicationContext)
         Servers.init(context.applicationContext)
         prefs = context.getSharedPreferences("laydio", android.content.Context.MODE_PRIVATE)

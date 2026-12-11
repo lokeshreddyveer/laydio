@@ -25,7 +25,10 @@ extension LaydioEngine {
         var context = RadioPickContext(station: station)
         let history = library.history.prefix(2000).map(\.track)
         context.familiarUIDs = Set(history.map(\.uid)).union(library.liked.map(\.uid))
-        context.familiarArtists = Set(history.flatMap { MusicAutoplaySelector.artistKeys($0) })
+        let prefs = taste()
+        context.familiarArtists = Set(history.flatMap { MusicAutoplaySelector.artistKeys($0) }).union(prefs.artists.map { $0.id.isEmpty ? MusicEndlessSource.normalise($0.name) : $0.id })
+        // A genre marked "not for me" in setup is left out; songs matching what was liked move up within their source.
+        if !prefs.dislikedGenres.isEmpty { context.allow = { !prefs.dislikesGenre($0) } }
         context.blocked = Set(library.blacklist)
         context.tired = shelf.tired
         let queued = a.tracks ?? []
@@ -41,6 +44,7 @@ extension LaydioEngine {
                 .map { RadioCandidate(track: $0.track, source: .local, rank: $0.rank, reason: $0.reason) }
             candidates = RadioPool.merge([candidates, near])
         }
+        if !prefs.isEmpty { candidates = candidates.map { var c = $0; c.rank = max(0, c.rank - prefs.matches(c.track) * 4); return c } }
         let picks = RadioSelector.select(candidates, context: context, want: a.to ?? 15)
         return StationAnswer(id: station.id, name: station.name, seed: seed.id, mode: mode.rawValue, tracks: picks.map(\.track))
     }

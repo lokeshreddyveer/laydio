@@ -596,3 +596,5 @@ Support/Utilities/CollectionExtensions.swift
 Support/Utilities/Locked.swift
 Support/Utilities/PerfProbe.swift
 Support/Utilities/Signposts.swift
+Services/Music/Setup/MusicSetupFlow.swift
+Services/Music/Stats/MusicInsights.swift

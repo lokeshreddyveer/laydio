@@ -168,6 +168,14 @@ object Engine {
         if (ok) done(JSONObject(json), null) else done(null, json)
     }
 
+    fun taste(method: String, arguments: JSONObject, done: (JSONObject?) -> Unit) = call("taste.$method", arguments) { done(it?.let(::JSONObject)) }
+
+    /** Suggested or searched artists, as the engine's own artist objects. */
+    fun tasteArtists(arguments: JSONObject, done: (List<JSONObject>) -> Unit) = call("taste.artists", arguments) { json ->
+        val list = json?.let { org.json.JSONArray(it) }
+        done((0 until (list?.length() ?: 0)).mapNotNull { list!!.getJSONObject(it).optJSONObject("artist") })
+    }
+
     fun lastFm(method: String, arguments: JSONObject, done: (JSONObject?, String?) -> Unit) = ask({ Native.call("lastfm.$method".toByteArray(), arguments.toString().toByteArray(), it) }) { ok, json ->
         if (ok) done(JSONObject(json), null) else done(null, json)
     }
