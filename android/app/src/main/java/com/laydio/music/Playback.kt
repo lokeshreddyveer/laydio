@@ -164,6 +164,7 @@ object Playback {
     fun close() {
         keepPlace()
         episode = null
+        remember()
         request++
         player?.stop()
         player?.clearMediaItems()

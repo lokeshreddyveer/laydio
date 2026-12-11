@@ -60,7 +60,7 @@ private fun PlayButton() {
 private fun time(ms: Long) = "%d:%02d".format(ms / 60_000, ms / 1_000 % 60)
 
 @Composable
-fun NowPlaying(close: () -> Unit) {
+fun NowPlaying(close: () -> Unit, equalizer: () -> Unit) {
     val track = Playback.current ?: return
     BackHandler(onBack = close)
     if (track.kind != "track") return SpokenNowPlaying(track, close)
@@ -68,6 +68,9 @@ fun NowPlaying(close: () -> Unit) {
     var lyrics by remember { mutableStateOf<Lyrics?>(null) }
     var loadingLyrics by remember { mutableStateOf(true) }
     var menu by remember { mutableStateOf(false) }
+    var sleepMenu by remember { mutableStateOf(false) }
+    var playlistMenu by remember { mutableStateOf(false) }
+    var naming by remember { mutableStateOf(false) }
     val position = Playback.clock
     LaunchedEffect(track.key, mode == 1) {
         if (mode != 1) return@LaunchedEffect
@@ -75,6 +78,7 @@ fun NowPlaying(close: () -> Unit) {
         loadingLyrics = true
         Engine.lyrics(track) { if (Playback.current?.key == track.key) { lyrics = it; loadingLyrics = false } }
     }
+    if (naming) NameDialog({ naming = false }) { Model.newPlaylist(it, track) }
     Box(Modifier.fillMaxSize().background(Color(0xFF050506))) {
         // The cover's own light, soft behind everything, as on iPhone.
         track.artwork?.let { AsyncImage(it, null, Modifier.fillMaxSize().blur(90.dp).alpha(0.45f), contentScale = ContentScale.Crop) }
@@ -101,6 +105,21 @@ fun NowPlaying(close: () -> Unit) {
                         DropdownMenuItem({ Text("Start radio") }, { Playback.startStation(org.json.JSONObject().put("track", org.json.JSONObject(track.raw)), "mixed"); menu = false })
                         DropdownMenuItem({ Text(if (Downloads.has(track)) "Remove download" else "Download") }, { if (Downloads.has(track)) Downloads.remove(track) else Downloads.add(track); menu = false })
                         DropdownMenuItem({ Text(if (Model.isLiked(track)) "Remove from Liked" else "Like") }, { Model.like(track); menu = false })
+                        DropdownMenuItem({ Text("Add to playlist…") }, { menu = false; playlistMenu = true })
+                        val artist = remember(track.key) { runCatching { org.json.JSONObject(track.raw).getJSONArray("artists").getJSONObject(0).getString("name") }.getOrNull() }
+                        if (artist != null) DropdownMenuItem({ Text("Go to artist") }, { menu = false; Model.person = Visit(artist, null, false) })
+                        HorizontalDivider()
+                        DropdownMenuItem({ Text(if (Playback.sleepAt != null) "Sleep Timer (on)" else "Sleep Timer") }, { menu = false; sleepMenu = true })
+                        DropdownMenuItem({ Text("Sound and effects") }, { menu = false; equalizer() })
+                        DropdownMenuItem({ Text("Stop playback") }, { menu = false; close(); Playback.close() })
+                    }
+                    DropdownMenu(sleepMenu, { sleepMenu = false }, containerColor = Forge.elevated) {
+                        DropdownMenuItem({ Text("Off") }, { Playback.setSleep(0); sleepMenu = false })
+                        listOf(5, 10, 15, 30, 45, 60).forEach { m -> DropdownMenuItem({ Text("$m minutes") }, { Playback.setSleep(m); sleepMenu = false }) }
+                    }
+                    DropdownMenu(playlistMenu, { playlistMenu = false }, containerColor = Forge.elevated) {
+                        DropdownMenuItem({ Text("New playlist…") }, { playlistMenu = false; naming = true })
+                        Model.library.playlists.forEach { p -> DropdownMenuItem({ Text(p.name) }, { Model.add(track, p); playlistMenu = false }) }
                     }
                 }
             }

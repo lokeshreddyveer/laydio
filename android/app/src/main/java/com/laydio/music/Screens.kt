@@ -90,7 +90,7 @@ fun App() {
             Playback.current?.let { MiniPlayer(it) { player = true }; Spacer(Modifier.height(8.dp)) }
             TabBar(place) { place = it; Model.pages.clear(); Model.shows.clear() }
         }
-        if (player && Playback.current != null) NowPlaying { player = false }
+        if (player && Playback.current != null) NowPlaying({ player = false }) { player = false; Model.pages.clear(); Model.shows.clear(); place = Place.Equalizer }
         val searchFor = { name: String ->
             Model.info = null; Model.person = null; player = false; Model.pages.clear(); Model.shows.clear(); Model.query = name; Model.search(); place = Place.Search
         }
