@@ -113,6 +113,7 @@ fun NowPlaying(close: () -> Unit, equalizer: () -> Unit) {
                         fun mark(mode: String) = if (Playback.shuffle && Playback.shuffleMode == mode) "✓ " else ""
                         DropdownMenuItem({ Text(mark("smart") + "Smart shuffle order") }, { menu = false; Playback.chooseShuffle("smart") })
                         DropdownMenuItem({ Text(mark("random") + "True random") }, { menu = false; Playback.chooseShuffle("random") })
+                        DropdownMenuItem({ Text(mark("smartSuggest") + "Smart Shuffle with suggestions") }, { menu = false; Playback.chooseShuffle("smartSuggest") })
                         if (Playback.shuffle) DropdownMenuItem({ Text("Reshuffle") }, { menu = false; Playback.reshuffle() })
                         DropdownMenuItem({ Text("Sound and effects") }, { menu = false; equalizer() })
                         DropdownMenuItem({ Text("Stop playback") }, { menu = false; close(); Playback.close() })
@@ -219,7 +220,7 @@ private fun QueuePane() {
                 Artwork(entry.artwork, 46.dp)
                 Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                     Text(entry.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold, color = if (i == Playback.index) Forge.accent else Color.White.copy(alpha = if (i < Playback.index) 0.5f else 1f))
-                    Text(entry.subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 13.sp, color = Color.White.copy(alpha = 0.6f))
+                    Text((if (Playback.suggested.getOrNull(i) == true) "Suggested · " else "") + entry.subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 13.sp, color = Color.White.copy(alpha = 0.6f))
                 }
             }
         }

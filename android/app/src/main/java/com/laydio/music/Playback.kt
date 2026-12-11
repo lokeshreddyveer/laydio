@@ -32,6 +32,10 @@ object Playback {
     /** How shuffle orders the queue: "smart" or "random". */
     var shuffleMode by mutableStateOf("smart")
         private set
+    /** Which queued songs Smart Shuffle mixed in. */
+    var suggested by mutableStateOf<List<Boolean>>(emptyList())
+        private set
+    private var suggesting = false
     /** "off", "all" or "one", as the engine's queue keeps it. */
     var repeat by mutableStateOf("off")
         private set
@@ -137,6 +141,12 @@ object Playback {
         index = state.index
         shuffle = state.shuffle
         shuffleMode = state.shuffleMode
+        suggested = state.suggested
+        if (shuffle && shuffleMode == "smartSuggest" && !suggesting && !direct) {
+            suggesting = true
+            // The engine decides whether there is room for more; the answer is applied like any queue change.
+            Engine.queue("suggest", JSONObject()) { next -> if (next != null) apply(next); suggesting = false }
+        }
         repeat = state.repeat
         refill()
     }

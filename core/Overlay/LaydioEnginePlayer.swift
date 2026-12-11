@@ -16,11 +16,14 @@ extension LaydioEngine {
         var shuffleMode: String
         /// The song that follows by itself, so the host can load it ahead; nil at the end of the queue or on repeat-one.
         var upNext: MusicTrack?
+        /// True for a song Smart Shuffle mixed in among the person's own.
+        var suggested: [Bool]
     }
+    private static var suggestGate = MusicSuggestGate()
 
     private func queueAnswer(moved: Bool = true) -> QueueAnswer {
         QueueAnswer(tracks: queue.entries.map(\.track), index: queue.index, current: queue.current?.track, shuffle: queue.shuffle,
-                    repeatMode: queue.repeatMode.rawValue, moved: moved, auto: queue.entries.map(\.auto), shuffleMode: shuffleMode.rawValue, upNext: queue.peekNext()?.track)
+                    repeatMode: queue.repeatMode.rawValue, moved: moved, auto: queue.entries.map(\.auto), shuffleMode: MusicShuffleModeStore.load().rawValue, upNext: queue.peekNext()?.track, suggested: queue.entries.map(\.suggested))
     }
 
     func queueCall(_ method: String, _ a: Arguments) async -> QueueAnswer {
@@ -49,8 +52,11 @@ extension LaydioEngine {
             else { queue.setShuffle(false); queue.lapShuffler = nil }
         case "queue.shuffleMode":
             MusicShuffleModeStore.save(MusicShuffleMode(rawValue: a.mode ?? "") ?? .defaultMode)
+            Self.suggestGate.reset()
+            if MusicShuffleModeStore.load() != .smartSuggest { _ = queue.removeSuggestedRows() }
             if queue.shuffle { queue.reshuffleUpcoming(shuffler: shuffler(shuffleSignals())) }
             else { queue.setShuffle(true, shuffler: shuffler(shuffleSignals())) }
+        case "queue.suggest": await addSuggestions()
         case "queue.reshuffle":
             if queue.shuffle { queue.reshuffleUpcoming(shuffler: shuffler(shuffleSignals())) }
         case "queue.repeat": queue.repeatMode = MusicRepeat(rawValue: a.mode ?? "") ?? .off
@@ -60,7 +66,46 @@ extension LaydioEngine {
         return queueAnswer()
     }
 
-    /// The saved shuffle mode. Suggestions mixed into the queue are not offered here yet, so that choice orders like Smart.
+    /// Smart Shuffle with suggestions: keeps a recommended song after every few of the person's own, as the iPhone's player does.
+    private func addSuggestions() async {
+        guard queue.shuffle, MusicShuffleModeStore.load() == .smartSuggest else { return }
+        let own = queue.upcomingOwnCount, suggested = queue.upcomingSuggestedCount
+        let need = MusicSmartSuggest.needed(ownUpcoming: own, suggestedUpcoming: suggested, ownAfterLastSuggestion: queue.ownAfterLastSuggestion)
+        let key = MusicSuggestGate.Key(epoch: queue.epoch, own: own, suggested: suggested)
+        guard need > 0, Self.suggestGate.shouldFetch(key, now: Date()) else { return }
+        Self.suggestGate.placedNothing(key)   // asked once for this queue; a second request while this one runs does nothing
+        let epoch = queue.epoch
+        guard let found = await autoplayPicks(want: need + 2, forSuggestions: true) else { return }
+        guard queue.epoch == epoch, queue.shuffle, MusicShuffleModeStore.load() == .smartSuggest else { return }
+        if found.picks.isEmpty { Self.suggestGate.reset(); Self.suggestGate.answeredNothing(now: Date()); return }
+        if queue.insertSuggestions(found.picks, seed: found.seed) > 0 { Self.suggestGate.reset() }
+    }
+
+    /// Songs to follow what is queued, chosen by the iPhone's autoplay engine from its own sources, rules and languages.
+    private func autoplayPicks(want: Int, forSuggestions: Bool = false) async -> (picks: [MusicAutoplayPick], seed: UInt64)? {
+        guard let provider = registry.activeMetadata,
+              var made = MusicAutoplayBuilder.make(entries: queue.entries, currentIndex: queue.index, recent: library.recent, history: library.history.map(\.track),
+                                                   blocked: library.blacklist, offline: false, want: want, allow: nil, playableOffline: nil) else { return nil }
+        // Suggestions follow the whole context, not only its last song.
+        if forSuggestions { made.request.recentSeeds = [] }
+        let prefs = taste()
+        made.context.preferredLanguages = prefs.languageSet
+        if !prefs.dislikedGenres.isEmpty {
+            let before = made.context.allow
+            made.context.allow = { t in (before?(t) ?? true) && !prefs.dislikesGenre(t) }
+        }
+        var sources: [any MusicAutoplayCandidateSource] = []
+        if registry.isEnabled(SoundCloudProvider.providerID), let soundCloud = registry.provider(id: SoundCloudProvider.providerID) as? SoundCloudProvider {
+            sources.append(soundCloud.autoplaySource())
+        }
+        sources.append(MusicAutoplayProviderSource.make(provider: provider))
+        let pool = Array((library.liked + library.recent).prefix(400))
+        sources.append(MusicLocalAffinitySource(library: { pool }))
+        let picks = await MusicAutoplayEngine(sources: sources).fetch(made.request, context: made.context)
+        return (picks, made.request.randomSeed)
+    }
+
+    /// The order the saved mode shuffles in; suggestions ride on the Smart order.
     private var shuffleMode: MusicShuffleMode { MusicShuffleModeStore.load() == .random ? .random : .smart }
 
     /// What the shuffle knows about the person's songs (play recency, likes, play counts), as the iPhone's player builds it.
@@ -87,10 +132,10 @@ extension LaydioEngine {
 
     /// The next song, as when one ends (`auto`) or when Next is tapped. Near the end, endless playback adds similar songs first.
     private func advance(auto: Bool) async -> QueueAnswer {
-        if library.settings.endlessPlayback, queue.firstAutoplayIndex == nil, let cur = queue.index, queue.entries.count - cur <= 2, queue.repeatMode == .off, let track = queue.current?.track {
+        if library.settings.endlessPlayback, queue.firstAutoplayIndex == nil, let cur = queue.index, queue.entries.count - cur <= 2, queue.repeatMode == .off, queue.current != nil {
             let known = Set(queue.entries.map(\.track.uid))
-            let fresh = await more(track).filter { !known.contains($0.uid) }
-            queue.append(fresh, auto: true)
+            let picks = await autoplayPicks(want: MusicAutoplayEngine.fillTo)?.picks ?? []
+            queue.append(picks.map(\.track).filter { !known.contains($0.uid) }, auto: true)
         }
         return queueAnswer(moved: queue.advance(auto: auto) != nil)
     }
