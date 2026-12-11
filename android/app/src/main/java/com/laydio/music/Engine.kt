@@ -13,6 +13,7 @@ import java.security.cert.X509Certificate
 /** One thing in a list: a song, album, artist or playlist. [raw] is the engine's own JSON, handed back unchanged. */
 data class Entry(val kind: String, val title: String, val subtitle: String, val artwork: String?, val raw: String, val key: String)
 data class Section(val title: String, val items: List<Entry>)
+class SavedStation(val id: String, val name: String, val mode: String)
 /** One featured collection of Explore (a genre, mood, activity, era, language...). */
 data class Collection(val id: String, val title: String, val summary: String?, val category: String, val artwork: String?, val source: String)
 data class Playlist(val id: String, val name: String, val tracks: List<Entry>)
@@ -129,10 +130,22 @@ object Engine {
     }
 
     /** A seeded station: its name and the next songs, picked by the shared radio rules. */
-    fun station(arguments: JSONObject, done: (String?, List<Entry>) -> Unit) = call("radio.station", arguments) { json ->
+    fun station(arguments: JSONObject, done: (String?, String?, List<Entry>) -> Unit) = call("radio.station", arguments) { json ->
         val o = json?.let { JSONObject(it) }
-        done(o?.getString("name"), o?.getJSONArray("tracks")?.objects()?.map { entry("track", it) } ?: emptyList())
+        done(o?.getString("id"), o?.getString("name"), o?.getJSONArray("tracks")?.objects()?.map { entry("track", it) } ?: emptyList())
     }
+
+    /** The listener's stations; `radio.remove` takes one out and answers with the rest. */
+    fun savedStations(remove: String? = null, done: (List<SavedStation>) -> Unit) =
+        call(if (remove == null) "radio.saved" else "radio.remove", JSONObject().put("id", remove)) { json ->
+            done(json?.let { JSONArray(it).objects().map { s -> SavedStation(s.getString("id"), s.getString("name"), s.getString("mode")) } }.orEmpty())
+        }
+
+    /** Thumbs up, down or "not for a while" on a station's song; answers with the thumb it now has ("" when taken back). */
+    fun thumb(station: String, track: Entry, kind: String, done: (String) -> Unit) =
+        call("radio.thumb", JSONObject().put("id", station).put("track", JSONObject(track.raw)).put("mode", kind)) { json ->
+            if (json != null) done(JSONObject(json).getString("kind"))
+        }
 
     fun equalizer(on: Boolean, bands: List<Double>, done: (JSONObject?) -> Unit) = call("equalizer", JSONObject().put("flag", on).put("bands", JSONArray(bands))) { json ->
         done(json?.let { JSONObject(it) })

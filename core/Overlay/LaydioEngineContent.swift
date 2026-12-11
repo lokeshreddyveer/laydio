@@ -55,6 +55,7 @@ extension LaydioEngine {
         case "more": return await more(try need(a.track))
         case _ where method.hasPrefix("queue."): return await queueCall(method, a)
         case "radio.station": return try await radioCall(method, a)
+        case "radio.saved", "radio.remove", "radio.thumb": return try stationsCall(method, a)
         case "equalizer": return equalizerCall(a)
         case "song.credits": return try await creditsCall(a)
         case "person": return try await personCall(a)

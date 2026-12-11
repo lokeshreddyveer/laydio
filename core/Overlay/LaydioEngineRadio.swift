@@ -3,19 +3,31 @@ import Foundation
 /// Seeded stations (the iPhone's Radio) for the Android and Windows apps: the same seeds, modes, scoring and spacing rules (`RadioSelector`),
 /// over the engine's own sources and library. The app keeps the station going by asking again with what is already queued.
 extension LaydioEngine {
-    struct StationAnswer: Encodable, Sendable { var name: String, seed: String, tracks: [MusicTrack] }
+    struct StationAnswer: Encodable, Sendable { var id: String, name: String, seed: String, mode: String, tracks: [MusicTrack] }
 
     func radioCall(_ method: String, _ a: Arguments) async throws -> any Encodable & Sendable {
         guard method == "radio.station" else { throw MusicError.unsupported(method) }
-        let mode = a.mode.flatMap(RadioMode.init(rawValue:)) ?? .mixed
-        let seed = try await radioSeed(a)
-        let station = RadioStation(name: String(format: "%@ Radio", seed.name), seeds: [seed], mode: mode)
+        var shelf = LaydioStationShelf.load()
+        // `id` plays a station the listener already has (or refills the playing one); otherwise a new one is made from the seed.
+        let station: RadioStation
+        if let id = a.id, let saved = shelf.stations.first(where: { $0.id == id }) { station = shelf.use(saved) }
+        else {
+            let mode = a.mode.flatMap(RadioMode.init(rawValue:)) ?? .mixed
+            let seed = try await radioSeed(a)
+            // The shelf is read again: a thumb may have arrived while the seed was being found.
+            shelf = LaydioStationShelf.load()
+            station = shelf.use(RadioStation(name: String(format: "%@ Radio", seed.name), seeds: [seed], mode: mode))
+        }
+        shelf.save()
+        let mode = station.mode
+        let seed = try need(station.seeds.first)
         var candidates = await radioCandidates(for: seed, mode: mode)
         var context = RadioPickContext(station: station)
         let history = library.history.prefix(2000).map(\.track)
         context.familiarUIDs = Set(history.map(\.uid)).union(library.liked.map(\.uid))
         context.familiarArtists = Set(history.flatMap { MusicAutoplaySelector.artistKeys($0) })
         context.blocked = Set(library.blacklist)
+        context.tired = shelf.tired
         let queued = a.tracks ?? []
         context.queuedUIDs = Set(queued.map(\.uid))
         context.queuedKeys = Set(queued.map { MusicAutoplaySelector.versionKey($0) })
@@ -30,7 +42,7 @@ extension LaydioEngine {
             candidates = RadioPool.merge([candidates, near])
         }
         let picks = RadioSelector.select(candidates, context: context, want: a.to ?? 15)
-        return StationAnswer(name: station.name, seed: seed.id, tracks: picks.map(\.track))
+        return StationAnswer(id: station.id, name: station.name, seed: seed.id, mode: mode.rawValue, tracks: picks.map(\.track))
     }
 
     /// The seed from what the app sends: a song, an artist, or words (an artist or song the source knows by that name, else a mood or genre).

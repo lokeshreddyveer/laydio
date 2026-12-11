@@ -1,5 +1,7 @@
 package com.laydio.music
 
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.Icons
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -68,8 +70,30 @@ private fun StationStarter() {
         Chips(stationModes.map { it.second }, mode) { mode = it }
         Text(if (nothing) "Nothing to play here yet." else stationBlurbs[mode], Modifier.padding(horizontal = 20.dp), style = Forge.rowSub, color = Forge.secondary)
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
+        YourStations()
         Text("Live radio", Modifier.padding(start = 20.dp, top = 20.dp), style = Forge.sectionTitle, color = Forge.text)
     }
+}
+
+/** The stations the listener has started: tap to play again, with their thumbs remembered. */
+@Composable
+private fun YourStations() {
+    var saved by remember { mutableStateOf(emptyList<SavedStation>()) }
+    var all by remember { mutableStateOf(false) }
+    // A newly started station changes the list.
+    LaunchedEffect(Playback.station) { Engine.savedStations { saved = it } }
+    if (saved.isEmpty()) return
+    Text("Your stations", Modifier.padding(start = 20.dp, top = 20.dp, bottom = 4.dp), style = Forge.sectionTitle, color = Forge.text)
+    saved.take(if (all) saved.size else 3).forEach { s ->
+        Row(Modifier.fillMaxWidth().clickable { Playback.startStation(org.json.JSONObject().put("id", s.id), s.mode) }.padding(start = 20.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+                Text(s.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = Forge.rowTitle, color = if (Playback.station == s.id) Forge.accent else Forge.text)
+                Text(stationModes.firstOrNull { it.first == s.mode }?.second ?: s.mode, style = Forge.rowSub, color = Forge.secondary)
+            }
+            IconButton({ Engine.savedStations(remove = s.id) { saved = it } }) { Icon(Icons.Default.Close, "Remove station", tint = Forge.secondary) }
+        }
+    }
+    if (saved.size > 3) TextButton({ all = !all }, Modifier.padding(start = 8.dp)) { Text(if (all) "Show less" else "Show all ${saved.size}") }
 }
 
 @Composable

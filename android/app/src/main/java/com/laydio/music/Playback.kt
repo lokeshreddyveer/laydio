@@ -78,32 +78,47 @@ object Playback {
         refill()
     }
 
-    /** What the playing station was started from (seed and mode); null when the queue is not a station. */
-    private var station: String? = null
+    /** The id of the playing station; null when the queue is not a station. */
+    var station by mutableStateOf<String?>(null)
+        private set
+    /** The thumb given to the playing song, if any: "up", "down" or "tired". */
+    var thumb by mutableStateOf("" to "")
+        private set
     private var refilling = false
 
     /** Starts a station from a seed: `{"query": words}` or `{"track": song}`. [done] says whether anything was found. */
     fun startStation(seed: JSONObject, mode: String, done: (Boolean) -> Unit = {}) {
         val asked = JSONObject(seed.toString()).put("mode", mode)
         val mine = ++request
-        Engine.station(asked) { name, tracks ->
+        Engine.station(asked) { id, name, tracks ->
             // Something else was started while the songs were being found: that wins.
             if (mine != request) return@station done(true)
             if (name == null || tracks.isEmpty()) return@station done(false)
             play(tracks, 0, name)
-            station = asked.toString()
+            station = id
             done(true)
+        }
+    }
+
+    /** Down and "not for a while" also move on to the next song, as on iPhone. */
+    fun rate(kind: String) {
+        val id = station ?: return
+        val track = current ?: return
+        Engine.thumb(id, track, kind) { now ->
+            thumb = track.key to now
+            if ((now == "down" || now == "tired") && current?.key == track.key) next()
+            if (now == "up") Engine.library { Model.library = it }
         }
     }
 
     /** Fetches the next songs when fewer than five are left after the playing one. */
     private fun refill() {
-        val asked = station ?: return
+        val playing = station ?: return
         if (refilling || direct || queue.size - index - 1 >= 5) return
         refilling = true
-        Engine.station(JSONObject(asked).put("tracks", Engine.raw(queue)).put("to", 10)) { _, more ->
+        Engine.station(JSONObject().put("id", playing).put("tracks", Engine.raw(queue)).put("to", 10)) { _, _, more ->
             refilling = false
-            if (station == asked && more.isNotEmpty()) edit("add", JSONObject().put("tracks", Engine.raw(more)))
+            if (station == playing && more.isNotEmpty()) edit("add", JSONObject().put("tracks", Engine.raw(more)))
         }
     }
 
