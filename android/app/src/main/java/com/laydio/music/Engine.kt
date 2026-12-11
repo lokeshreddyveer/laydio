@@ -155,6 +155,21 @@ object Engine {
         if (ok) done(JSONObject(json), null) else done(null, json)
     }
 
+    fun person(name: String, id: String?, role: String?, askSources: Boolean, done: (Person?) -> Unit) =
+        call("person", JSONObject().put("name", name).put("id", id).put("mode", role).put("flag", askSources)) { json ->
+            done(json?.let {
+                val o = JSONObject(it)
+                fun text(from: JSONObject, key: String) = from.optString(key).ifEmpty { null }
+                val roles = o.getJSONArray("roles").objects().map { r -> r.getString("id") to r.getString("title") }
+                val shelves = o.getJSONArray("shelves").objects().map { s ->
+                    PersonShelf(s.getString("title"), s.getInt("total"), s.getJSONArray("entries").objects().map { e ->
+                        PersonEntry(e.getString("id"), e.getString("name"), e.getString("kind"), e.getString("detail"), text(e, "image"))
+                    })
+                }
+                Person(o.getString("id"), o.getString("name"), text(o, "otherName"), text(o, "about"), text(o, "image"), roles, o.getString("role"), shelves)
+            })
+        }
+
     fun stats(range: String, done: (ListeningStats?) -> Unit) = call("stats", JSONObject().put("mode", range)) { json ->
         done(json?.let {
             val o = JSONObject(it)

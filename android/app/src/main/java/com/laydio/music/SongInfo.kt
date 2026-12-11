@@ -18,26 +18,14 @@ import org.json.JSONObject
 class CreditList(val title: String, val people: List<Pair<String, String>>)
 class SongCredits(val lists: List<CreditList>, val film: String?, val album: String?, val sources: List<String>)
 
-/** A name without case, punctuation or doubled letters: sources write "M.M. Keeravaani" and "M M Keeravani" for one person. */
-private fun spelling(name: String) = name.lowercase().filter { it.isLetterOrDigit() }.replace(Regex("(.)\\1+"), "$1")
-
 /** The song page: its cover and who made it, as the shared engine reads it. What is already known shows at once; the outside sources add to it. */
 @Composable
-fun SongInfoScreen(track: Entry, close: () -> Unit, openPerson: () -> Unit, searchFor: (String) -> Unit) {
+fun SongInfoScreen(track: Entry, close: () -> Unit, openPerson: (String) -> Unit) {
     var credits by remember(track.key) { mutableStateOf<SongCredits?>(null) }
     var asking by remember(track.key) { mutableStateOf(true) }
-    var message by remember(track.key) { mutableStateOf<String?>(null) }
     LaunchedEffect(track.key) {
         Engine.credits(track, false) { first -> if (first != null && credits == null) credits = first }
         Engine.credits(track, true) { full -> asking = false; if (full != null) credits = full }
-    }
-    val person = { name: String ->
-        message = "Looking for $name…"
-        Engine.sections("find", JSONObject().put("query", name)) { found ->
-            val artist = found.orEmpty().flatMap { it.items }.firstOrNull { it.kind == "artist" && spelling(it.title) == spelling(name) }
-            // Nobody has a page under that name: show what a search finds for them.
-            if (artist == null) searchFor(name) else { openPerson(); Model.open(artist) }
-        }
     }
     BackHandler(onBack = close)
     Column(Modifier.fillMaxSize().background(Forge.background).statusBarsPadding()) {
@@ -53,11 +41,10 @@ fun SongInfoScreen(track: Entry, close: () -> Unit, openPerson: () -> Unit, sear
                 }
             }
             if (asking) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
-            message?.let { item { Text(it, Modifier.padding(horizontal = 20.dp, vertical = 8.dp), color = Forge.accent, style = Forge.rowSub) } }
             credits?.lists?.forEach { list ->
                 item { Text(list.title, Modifier.padding(start = 20.dp, top = 18.dp, bottom = 6.dp), style = Forge.rowSub, color = Forge.accent) }
                 items(list.people) { (name, role) ->
-                    Column(Modifier.fillMaxWidth().clickable { person(name) }.padding(horizontal = 20.dp, vertical = 8.dp)) {
+                    Column(Modifier.fillMaxWidth().clickable { openPerson(name) }.padding(horizontal = 20.dp, vertical = 8.dp)) {
                         Text(name, style = Forge.rowTitle, color = Forge.text)
                         Text(role.replaceFirstChar { it.uppercase() }, style = Forge.rowSub, color = Forge.secondary)
                     }

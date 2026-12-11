@@ -42,6 +42,7 @@ object Model {
         Downloads.init(context.applicationContext)
         ToneControl.init(context.applicationContext)
         ListenBrainz.init(context.applicationContext)
+        Pictures.init(context.applicationContext)
         prefs = context.getSharedPreferences("laydio", android.content.Context.MODE_PRIVATE)
         recentSearches = prefs?.getString("recent", "")?.split("\n")?.filter { it.isNotBlank() } ?: emptyList()
     }
@@ -64,6 +65,7 @@ object Model {
     val pages = mutableStateListOf<Page>()
     /** The song whose info page is open. */
     var info by mutableStateOf<Entry?>(null)
+    var person by mutableStateOf<String?>(null)
     val shows = mutableStateListOf<ShowState>()
 
     fun openShow(show: Show) {

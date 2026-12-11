@@ -91,11 +91,11 @@ fun App() {
             TabBar(place) { place = it; Model.pages.clear(); Model.shows.clear() }
         }
         if (player && Playback.current != null) NowPlaying { player = false }
-        Model.info?.let { song ->
-            SongInfoScreen(song, { Model.info = null }, { Model.info = null; player = false }) { name ->
-                Model.info = null; player = false; Model.pages.clear(); Model.shows.clear(); Model.query = name; Model.search(); place = Place.Search
-            }
+        val searchFor = { name: String ->
+            Model.info = null; Model.person = null; player = false; Model.pages.clear(); Model.shows.clear(); Model.query = name; Model.search(); place = Place.Search
         }
+        Model.info?.let { song -> SongInfoScreen(song, { Model.info = null }) { name -> Model.person = name } }
+        Model.person?.let { name -> PersonScreen(name, { Model.person = null }, searchFor) }
     }
 }
 
