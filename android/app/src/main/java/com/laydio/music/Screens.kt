@@ -299,7 +299,7 @@ fun PageScreen(page: Page) {
                     Button({ Playback.play(songs, 0, entry.title) }, enabled = songs.isNotEmpty(), colors = ButtonDefaults.buttonColors(containerColor = Forge.accent, contentColor = Color.Black), shape = CircleShape) {
                         Icon(Icons.Default.PlayArrow, null); Text("Play", fontWeight = FontWeight.Bold)
                     }
-                    Button({ Playback.play(songs.shuffled(), 0, entry.title) }, enabled = songs.isNotEmpty(), colors = ButtonDefaults.buttonColors(containerColor = Forge.elevated, contentColor = Forge.text), shape = CircleShape) {
+                    Button({ Playback.playShuffled(songs, entry.title) }, enabled = songs.isNotEmpty(), colors = ButtonDefaults.buttonColors(containerColor = Forge.elevated, contentColor = Forge.text), shape = CircleShape) {
                         Icon(Icons.Default.Shuffle, null); Text("Shuffle", fontWeight = FontWeight.Bold)
                     }
                     if (entry.kind == "album" || entry.kind == "artist") IconButton({ Model.keep(entry) }) {

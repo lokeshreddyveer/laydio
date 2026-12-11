@@ -29,6 +29,9 @@ object Playback {
         private set
     var shuffle by mutableStateOf(false)
         private set
+    /** How shuffle orders the queue: "smart" or "random". */
+    var shuffleMode by mutableStateOf("smart")
+        private set
     /** "off", "all" or "one", as the engine's queue keeps it. */
     var repeat by mutableStateOf("off")
         private set
@@ -77,6 +80,7 @@ object Playback {
         queue = state.tracks
         index = state.index
         shuffle = state.shuffle
+        shuffleMode = state.shuffleMode
         repeat = state.repeat
         refill()
     }
@@ -225,6 +229,19 @@ object Playback {
         sourceName = from
         move("play", JSONObject().put("tracks", Engine.raw(list)).put("index", at).apply { from?.let { put("name", it) } })
     }
+
+    /** "Shuffle Play": the shared shuffle engine picks the opener and the order. */
+    fun playShuffled(list: List<Entry>, from: String? = null) {
+        keepPlace()
+        episode = null
+        direct = false
+        station = null
+        sourceName = from
+        move("play", JSONObject().put("tracks", Engine.raw(list)).put("flag", true).apply { from?.let { put("name", it) } })
+    }
+
+    fun chooseShuffle(mode: String) = edit("shuffleMode", JSONObject().put("mode", mode))
+    fun reshuffle() = edit("reshuffle")
 
     fun jump(at: Int) = move("jump", JSONObject().put("to", at))
 

@@ -110,6 +110,10 @@ fun NowPlaying(close: () -> Unit, equalizer: () -> Unit) {
                         if (artist != null) DropdownMenuItem({ Text("Go to artist") }, { menu = false; Model.person = Visit(artist, null, false) })
                         HorizontalDivider()
                         DropdownMenuItem({ Text(if (Playback.sleepAt != null) "Sleep Timer (on)" else "Sleep Timer") }, { menu = false; sleepMenu = true })
+                        fun mark(mode: String) = if (Playback.shuffle && Playback.shuffleMode == mode) "✓ " else ""
+                        DropdownMenuItem({ Text(mark("smart") + "Smart shuffle order") }, { menu = false; Playback.chooseShuffle("smart") })
+                        DropdownMenuItem({ Text(mark("random") + "True random") }, { menu = false; Playback.chooseShuffle("random") })
+                        if (Playback.shuffle) DropdownMenuItem({ Text("Reshuffle") }, { menu = false; Playback.reshuffle() })
                         DropdownMenuItem({ Text("Sound and effects") }, { menu = false; equalizer() })
                         DropdownMenuItem({ Text("Stop playback") }, { menu = false; close(); Playback.close() })
                     }
