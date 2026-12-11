@@ -93,6 +93,11 @@ extension LaydioEngine {
         signals.liked = library.liked
         signals.followed = library.followedArtists
         signals.playlists = library.playlists
+        let extras = await homeExtras(history: signals.history, liked: signals.liked, followed: signals.followed)
+        signals.releases = extras.releases.filter { r in !r.artists.contains { library.isBlacklisted(artist: $0) } }
+        signals.genreShelves = extras.genreShelves
+        signals.languageSongs = extras.languageSongs
+        signals.playlistsForYou = extras.playlists
         var ctx = HomeContext()
         ctx.seed = UInt64.random(in: 1...UInt64.max)
         let (input, context) = (signals, ctx)
