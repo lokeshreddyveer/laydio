@@ -65,7 +65,7 @@ object Model {
     val pages = mutableStateListOf<Page>()
     /** The song whose info page is open. */
     var info by mutableStateOf<Entry?>(null)
-    var person by mutableStateOf<String?>(null)
+    var person by mutableStateOf<Visit?>(null)
     val shows = mutableStateListOf<ShowState>()
 
     fun openShow(show: Show) {

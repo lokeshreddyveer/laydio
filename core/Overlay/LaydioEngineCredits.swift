@@ -13,7 +13,7 @@ extension LaydioEngine {
 
     private static var creditsStore: MusicEntityStore?
 
-    private func entityStore() -> MusicEntityStore {
+    func entityStore() -> MusicEntityStore {
         if let kept = Self.creditsStore { return kept }
         let graph = MusicGraphRuntime.shared.store
         let store = MusicEntityStore(graph: graph)

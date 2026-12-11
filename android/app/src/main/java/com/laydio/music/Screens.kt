@@ -94,8 +94,8 @@ fun App() {
         val searchFor = { name: String ->
             Model.info = null; Model.person = null; player = false; Model.pages.clear(); Model.shows.clear(); Model.query = name; Model.search(); place = Place.Search
         }
-        Model.info?.let { song -> SongInfoScreen(song, { Model.info = null }) { name -> Model.person = name } }
-        Model.person?.let { name -> PersonScreen(name, { Model.person = null }, searchFor) }
+        Model.info?.let { song -> SongInfoScreen(song, { Model.info = null }) { visit -> Model.person = visit } }
+        Model.person?.let { visit -> PersonScreen(visit, { Model.person = null }, searchFor) }
     }
 }
 

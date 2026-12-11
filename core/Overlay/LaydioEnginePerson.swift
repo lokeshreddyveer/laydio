@@ -75,7 +75,9 @@ extension LaydioEngine {
             lookup: MusicPersonWikiInfoLoader.Lookup(name: header.names.display, isGroup: header.isGroup,
                                                      roleWords: MusicPersonWikiRules.roleWords(forView: view?.rawValue)))
         var image = wiki?.portraitFile.flatMap { MusicPortraitRef.resolve(imageRef: "commons:" + $0)?.url.absoluteString } ?? header.portrait?.url.absoluteString
-        if image == nil, outside { image = await providerPortrait(header.names.display) }
+        // A music source's picture is only trusted for a musician nobody else could identify: for an actor, a director or anyone Wikidata
+        // knows, an artist of the same name is usually somebody else.
+        if image == nil, outside, wiki == nil, view != .actor, view != .director { image = await providerPortrait(header.names.display) }
         return PersonAnswer(id: id.rawValue, name: header.names.display, otherName: header.names.otherScript,
                             about: wiki?.extract ?? header.bio?.text ?? wiki?.description ?? header.disambiguator, image: image,
                             roles: summary.views.map { PersonRole(id: $0.view.rawValue, title: Self.spaced($0.label.rawValue)) },
@@ -93,7 +95,7 @@ extension LaydioEngine {
     }
 
     /// "musicDirector" -> "Music director".
-    private static func spaced(_ raw: String) -> String {
+    static func spaced(_ raw: String) -> String {
         let words = raw.reduce(into: "") { $0 += $1.isUppercase ? " " + $1.lowercased() : String($1) }
         return words.prefix(1).uppercased() + words.dropFirst()
     }

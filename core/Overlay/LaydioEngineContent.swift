@@ -58,6 +58,7 @@ extension LaydioEngine {
         case "equalizer": return equalizerCall(a)
         case "song.credits": return try await creditsCall(a)
         case "person": return try await personCall(a)
+        case "film": return try await filmCall(a)
         case "stats": return statsCall(a)
         case _ where method.hasPrefix("listenbrainz."): return try await scrobbleCall(method, a)
         case _ where method.hasPrefix("settings."): return try await settingsCall(method, a)

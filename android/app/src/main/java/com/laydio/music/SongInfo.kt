@@ -20,7 +20,7 @@ class SongCredits(val lists: List<CreditList>, val film: String?, val album: Str
 
 /** The song page: its cover and who made it, as the shared engine reads it. What is already known shows at once; the outside sources add to it. */
 @Composable
-fun SongInfoScreen(track: Entry, close: () -> Unit, openPerson: (String) -> Unit) {
+fun SongInfoScreen(track: Entry, close: () -> Unit, open: (Visit) -> Unit) {
     var credits by remember(track.key) { mutableStateOf<SongCredits?>(null) }
     var asking by remember(track.key) { mutableStateOf(true) }
     LaunchedEffect(track.key) {
@@ -36,7 +36,7 @@ fun SongInfoScreen(track: Entry, close: () -> Unit, openPerson: (String) -> Unit
                     Artwork(track.artwork, 200.dp)
                     Text(track.title, Modifier.padding(top = 14.dp), style = Forge.sectionTitle, color = Forge.text)
                     Text(track.subtitle, color = Forge.secondary)
-                    credits?.film?.let { Text("From the film $it", Modifier.padding(top = 8.dp), color = Forge.secondary, style = Forge.rowSub) }
+                    credits?.film?.let { Text("From the film $it", Modifier.clickable { open(Visit(it, film = true)) }.padding(top = 8.dp), color = Forge.accent, style = Forge.rowSub) }
                     credits?.album?.let { Text("On $it", Modifier.padding(top = 4.dp), color = Forge.secondary, style = Forge.rowSub) }
                 }
             }
@@ -44,7 +44,7 @@ fun SongInfoScreen(track: Entry, close: () -> Unit, openPerson: (String) -> Unit
             credits?.lists?.forEach { list ->
                 item { Text(list.title, Modifier.padding(start = 20.dp, top = 18.dp, bottom = 6.dp), style = Forge.rowSub, color = Forge.accent) }
                 items(list.people) { (name, role) ->
-                    Column(Modifier.fillMaxWidth().clickable { openPerson(name) }.padding(horizontal = 20.dp, vertical = 8.dp)) {
+                    Column(Modifier.fillMaxWidth().clickable { open(Visit(name)) }.padding(horizontal = 20.dp, vertical = 8.dp)) {
                         Text(name, style = Forge.rowTitle, color = Forge.text)
                         Text(role.replaceFirstChar { it.uppercase() }, style = Forge.rowSub, color = Forge.secondary)
                     }

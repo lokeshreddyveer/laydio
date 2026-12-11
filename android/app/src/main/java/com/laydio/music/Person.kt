@@ -26,6 +26,7 @@ class Person(val id: String, val name: String, val otherName: String?, val about
 
 private val songKinds = setOf("recording", "track", "work")
 private val peopleKinds = setOf("person", "group")
+private val filmKinds = setOf("film", "series")
 
 private val altered = Regex("\\b(cover|remix|karaoke|instrumental|lofi|slowed|reverb|mashup)\\b", RegexOption.IGNORE_CASE)
 
@@ -47,27 +48,35 @@ private fun findSong(title: String, who: String, done: (Entry?) -> Unit) {
     ask(listOf("$plain $who", plain))
 }
 
-/** The person page of the iPhone app: who they are, one view per role, and their songs, albums, films and collaborators. */
+class Visit(val name: String, val id: String? = null, val film: Boolean = false)
+
+/**
+ * The person and film pages of the iPhone app. A person: who they are, one view per role, their songs, albums, films and collaborators.
+ * A film: its songs, soundtracks, cast and crew.
+ */
 @Composable
-fun PersonScreen(name: String, close: () -> Unit, searchFor: (String) -> Unit) {
-    // The people visited from this page, so Back returns through them. Each is a name and, once known, the engine's id.
-    val trail = remember(name) { mutableStateListOf<Pair<String, String?>>(name to null) }
-    val (who, id) = trail.last()
+fun PersonScreen(start: Visit, close: () -> Unit, searchFor: (String) -> Unit) {
+    // The pages visited from this one, so Back returns through them.
+    val trail = remember(start) { mutableStateListOf(start) }
+    val visit = trail.last()
+    val who = visit.name
+    val id = visit.id
     var role by remember(trail.size, who) { mutableStateOf<String?>(null) }
     var person by remember(trail.size, who) { mutableStateOf<Person?>(null) }
     var asking by remember(trail.size, who) { mutableStateOf(true) }
     var message by remember(trail.size, who) { mutableStateOf<String?>(null) }
     LaunchedEffect(trail.size, who, role) {
         // What is already known first, then the full page, kept on the role the first answer showed so it does not jump under the finger.
-        Engine.person(who, id, role, false) { known ->
+        Engine.page(visit.film, who, id, role, false) { known ->
             if (known != null) person = known
-            Engine.person(who, known?.id ?: id, role ?: known?.role?.ifEmpty { null }, true) { full -> asking = false; if (full != null) person = full }
+            Engine.page(visit.film, who, known?.id ?: id, role ?: known?.role?.ifEmpty { null }, true) { full -> asking = false; if (full != null) person = full }
         }
     }
     val back = { if (trail.size > 1) { trail.removeAt(trail.lastIndex); Unit } else close() }
     val play = { song: PersonEntry ->
         message = "Finding ${song.name}…"
-        findSong(song.name, who) { track ->
+        // On a film page the singer finds the song better than the film's name does.
+        findSong(song.name, if (visit.film) song.detail.substringBefore(",").ifEmpty { who } else who) { track ->
             if (track == null) message = "Nothing to play for ${song.name}."
             else { message = null; Playback.play(listOf(track), 0) }
         }
@@ -75,7 +84,8 @@ fun PersonScreen(name: String, close: () -> Unit, searchFor: (String) -> Unit) {
     val tap = { entry: PersonEntry ->
         when (entry.kind) {
             in songKinds -> play(entry)
-            in peopleKinds -> { trail.add(entry.name to entry.id); Unit }
+            in peopleKinds -> { trail.add(Visit(entry.name, entry.id)); Unit }
+            in filmKinds -> { trail.add(Visit(entry.name, entry.id, film = true)); Unit }
             "language" -> {}
             else -> searchFor(entry.name)
         }
@@ -86,7 +96,7 @@ fun PersonScreen(name: String, close: () -> Unit, searchFor: (String) -> Unit) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 90.dp)) {
             item {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Artwork(person?.image, 160.dp, round = true)
+                    Artwork(person?.image, 160.dp, round = !visit.film)
                     Text(person?.name ?: who, Modifier.padding(top = 12.dp), style = Forge.sectionTitle, color = Forge.text, textAlign = TextAlign.Center)
                     person?.otherName?.let { Text(it, color = Forge.secondary) }
                     person?.about?.let { Text(it, Modifier.padding(top = 8.dp), color = Forge.secondary, style = Forge.rowSub, textAlign = TextAlign.Center, maxLines = 5, overflow = TextOverflow.Ellipsis) }

@@ -155,8 +155,9 @@ object Engine {
         if (ok) done(JSONObject(json), null) else done(null, json)
     }
 
-    fun person(name: String, id: String?, role: String?, askSources: Boolean, done: (Person?) -> Unit) =
-        call("person", JSONObject().put("name", name).put("id", id).put("mode", role).put("flag", askSources)) { json ->
+    /** A person's page, or a film's: both come back as a header and shelves. */
+    fun page(film: Boolean, name: String, id: String?, role: String?, askSources: Boolean, done: (Person?) -> Unit) =
+        call(if (film) "film" else "person", JSONObject().put("name", name).put("id", id).put("mode", role).put("flag", askSources)) { json ->
             done(json?.let {
                 val o = JSONObject(it)
                 fun text(from: JSONObject, key: String) = from.optString(key).ifEmpty { null }
