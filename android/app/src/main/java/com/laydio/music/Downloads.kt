@@ -1,0 +1,114 @@
+package com.laydio.music
+
+import android.content.Context
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.MessageDigest
+import java.util.concurrent.Executors
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** Songs saved on this phone, played from the file with no network. One is fetched at a time. */
+object Downloads {
+    private const val LIMIT = 500L * 1024 * 1024
+    private val main = Handler(Looper.getMainLooper())
+    private val worker = Executors.newSingleThreadExecutor()
+    private var folder: File? = null
+
+    val songs = mutableStateListOf<Entry>()
+    /** Songs being fetched, or that could not be, with what to say about each. */
+    val pending = mutableStateMapOf<String, Pair<Entry, String>>()
+
+    fun init(context: Context) {
+        if (folder != null) return
+        val dir = File(context.filesDir, "downloads").apply { mkdirs() }
+        folder = dir
+        dir.listFiles { f -> f.name.endsWith(".part") }?.forEach { it.delete() }
+        val index = File(dir, "index.json")
+        if (!index.exists()) return
+        val saved = runCatching { Engine.mixTracks(JSONObject().put("tracks", JSONArray(index.readText())).toString()) }.getOrDefault(emptyList())
+        songs.addAll(saved.filter { file(it.key).exists() })
+    }
+
+    private fun file(key: String) = File(folder, MessageDigest.getInstance("SHA-256").digest(key.toByteArray()).joinToString("") { "%02x".format(it) })
+
+    /** The saved file's address, or null when the song is not on this phone. */
+    fun address(track: Entry): String? = if (songs.any { it.key == track.key }) file(track.key).takeIf { it.exists() }?.let { Uri.fromFile(it).toString() } else null
+
+    fun has(track: Entry) = songs.any { it.key == track.key }
+
+    fun add(track: Entry) {
+        if (track.kind != "track" || has(track) || pending[track.key]?.second == WAITING) return
+        // SoundCloud uploads are streamed only, never saved (as on iPhone).
+        if (JSONObject(track.raw).optString("providerID").equals("soundcloud", true)) { pending[track.key] = track to STREAM_ONLY; return }
+        pending[track.key] = track to WAITING
+        Engine.stream(track) { stream, error ->
+            if (pending[track.key] == null) return@stream
+            if (stream == null) { pending[track.key] = track to (error ?: "No source would give this song."); return@stream }
+            if (stream.url.contains("sndcdn.com") || stream.url.contains(".m3u8")) { pending[track.key] = track to STREAM_ONLY; return@stream }
+            worker.execute { fetch(track, stream) }
+        }
+    }
+
+    private fun fetch(track: Entry, stream: Stream) {
+        val target = file(track.key)
+        val part = File(target.path + ".part")
+        val failure = runCatching {
+            val connection = URL(stream.url).openConnection() as HttpURLConnection
+            connection.connectTimeout = 15_000
+            connection.readTimeout = 30_000
+            stream.headers.forEach { (k, v) -> connection.setRequestProperty(k, v) }
+            try {
+                check(connection.responseCode in 200..299) { "The source answered ${connection.responseCode}." }
+                val type = connection.contentType.orEmpty().lowercase()
+                check("mpegurl" !in type && !type.startsWith("text/")) { STREAM_ONLY }
+                var total = 0L
+                connection.inputStream.use { input ->
+                    part.outputStream().use { output ->
+                        val buffer = ByteArray(64 * 1024)
+                        while (true) {
+                            val n = input.read(buffer)
+                            if (n < 0) break
+                            total += n
+                            check(total <= LIMIT) { "This file is too large to save." }
+                            output.write(buffer, 0, n)
+                        }
+                    }
+                }
+                val expected = connection.contentLengthLong
+                check(total > 0 && (expected < 0 || total == expected)) { "The download was cut short." }
+                check(part.renameTo(target)) { "The song could not be saved." }
+            } finally {
+                connection.disconnect()
+            }
+        }.exceptionOrNull()
+        if (failure != null) part.delete()
+        main.post {
+            // Removed while it was being fetched: nothing is kept.
+            if (pending[track.key] == null) { target.delete(); return@post }
+            if (failure == null) { pending.remove(track.key); songs.add(0, track); save() }
+            else pending[track.key] = track to ((failure as? IllegalStateException)?.message ?: "The download failed.")
+        }
+    }
+
+    fun remove(track: Entry) {
+        pending.remove(track.key)
+        if (songs.removeAll { it.key == track.key }) { file(track.key).delete(); save() }
+    }
+
+    private fun save() {
+        val index = File(folder, "index.json")
+        val part = File(index.path + ".part")
+        part.writeText(Engine.raw(songs).toString())
+        part.renameTo(index)
+    }
+
+    const val WAITING = "Downloading…"
+    private const val STREAM_ONLY = "This source only streams; the song can't be saved."
+}

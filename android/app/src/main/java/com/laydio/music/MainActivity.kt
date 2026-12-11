@@ -39,6 +39,7 @@ object Model {
     private var prefs: android.content.SharedPreferences? = null
 
     fun init(context: android.content.Context) {
+        Downloads.init(context.applicationContext)
         prefs = context.getSharedPreferences("laydio", android.content.Context.MODE_PRIVATE)
         recentSearches = prefs?.getString("recent", "")?.split("\n")?.filter { it.isNotBlank() } ?: emptyList()
     }

@@ -150,10 +150,13 @@ object Playback {
         message = null
         val mine = ++request
         player?.stop()
-        Engine.stream(track) { stream, error ->
-            if (mine != request) return@stream
+        // A saved song plays from its file, with no source asked.
+        val saved = Downloads.address(track)
+        val ask: ((Stream?, String?) -> Unit) -> Unit = { done -> if (saved != null) done(Stream(saved, emptyMap()), null) else Engine.stream(track, done) }
+        ask { stream, error ->
+            if (mine != request) return@ask
             val p = player
-            if (stream == null || p == null) { message = error ?: "The player is not ready."; return@stream }
+            if (stream == null || p == null) { message = error ?: "The player is not ready."; return@ask }
             StreamHeaders.byAddress[stream.url] = stream.headers
             val metadata = MediaMetadata.Builder().setTitle(track.title).setArtist(track.subtitle).setArtworkUri(track.artwork?.let(Uri::parse)).build()
             p.setMediaItem(MediaItem.Builder().setMediaId(stream.url).setUri(stream.url).setMediaMetadata(metadata).build())

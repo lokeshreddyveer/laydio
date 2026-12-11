@@ -34,7 +34,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 
-private enum class Place { Listen, Explore, Radio, Podcasts, Library, Search, Sources }
+private enum class Place { Listen, Explore, Radio, Podcasts, Library, Search, Sources, Downloads }
 
 private val tabs = listOf(Place.Listen to ("Listen Now" to Icons.Default.PlayCircle), Place.Explore to ("Explore" to Icons.Default.Explore), Place.Radio to ("Radio" to Icons.Default.Sensors), Place.Podcasts to ("Podcasts" to Icons.Default.Mic), Place.Library to ("Your Library" to Icons.Default.LibraryMusic))
 
@@ -54,7 +54,7 @@ fun App() {
             Row(Modifier.fillMaxWidth().padding(start = if (deep) 4.dp else 20.dp, end = 8.dp, top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (deep) IconButton({ back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Forge.text) }
                 Text(
-                    when { deep -> ""; place == Place.Listen -> "Listen Now"; place == Place.Explore -> "Explore"; place == Place.Radio -> "Radio"; place == Place.Podcasts -> "Podcasts"; place == Place.Library -> "Your Library"; place == Place.Search -> "Search"; else -> "Sources" },
+                    when { deep -> ""; place == Place.Listen -> "Listen Now"; place == Place.Explore -> "Explore"; place == Place.Radio -> "Radio"; place == Place.Podcasts -> "Podcasts"; place == Place.Library -> "Your Library"; place == Place.Search -> "Search"; place == Place.Downloads -> "Downloads"; else -> "Sources" },
                     Modifier.weight(1f), style = Forge.pageTitle, color = Forge.text, maxLines = 1,
                 )
                 if (!deep && place != Place.Search) IconButton({ place = Place.Search }) { Icon(Icons.Default.Search, "Search", tint = Forge.text) }
@@ -62,6 +62,7 @@ fun App() {
                 Box {
                     IconButton({ menu = true }) { Icon(Icons.Default.MoreHoriz, "More", tint = Forge.text) }
                     DropdownMenu(menu, { menu = false }, containerColor = Forge.elevated) {
+                        DropdownMenuItem({ Text("Downloads") }, { menu = false; Model.pages.clear(); Model.shows.clear(); place = Place.Downloads })
                         DropdownMenuItem({ Text("Sources") }, { menu = false; Model.pages.clear(); Model.shows.clear(); Model.loadSources(); place = Place.Sources })
                     }
                 }
@@ -76,6 +77,7 @@ fun App() {
                     place == Place.Listen -> HomeScreen()
                     place == Place.Search -> SearchScreen()
                     place == Place.Library -> LibraryScreen()
+                    place == Place.Downloads -> DownloadsScreen()
                     else -> SourcesScreen()
                 }
             }
@@ -156,6 +158,7 @@ fun TrackMenu(track: Entry) {
             DropdownMenuItem({ Text("Play next") }, { Playback.playNext(track); menu = false })
             DropdownMenuItem({ Text("Add to queue") }, { Playback.addToQueue(track); menu = false })
             DropdownMenuItem({ Text("Start radio") }, { Playback.startStation(org.json.JSONObject().put("track", org.json.JSONObject(track.raw)), "mixed"); menu = false })
+            DropdownMenuItem({ Text(if (Downloads.has(track)) "Remove download" else "Download") }, { if (Downloads.has(track)) Downloads.remove(track) else Downloads.add(track); menu = false })
             DropdownMenuItem({ Text(if (Model.isLiked(track)) "Remove from Liked" else "Like") }, { Model.like(track); menu = false })
             Model.library.playlists.forEach { p -> DropdownMenuItem({ Text("Add to ${p.name}") }, { Model.add(track, p); menu = false }) }
             DropdownMenuItem({ Text("New playlist…") }, { menu = false; naming = true })
@@ -301,6 +304,25 @@ fun PageScreen(page: Page) {
             if (section.items.all { it.kind == "track" }) itemsIndexed(section.items) { i, _ -> EntryRow(section.items, i, rank = if (entry.kind == "album") i + 1 else null) }
             else item { Shelf(section.items) }
         }
+    }
+}
+
+@Composable
+fun DownloadsScreen() {
+    val waiting = Downloads.pending.values.toList()
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 170.dp)) {
+        if (Downloads.songs.isEmpty() && waiting.isEmpty()) item { Text("Songs you download play here without a connection. Choose Download from a song's menu.", Modifier.padding(24.dp), color = Forge.secondary) }
+        items(waiting, key = { "waiting:" + it.first.key }) { (track, state) ->
+            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Artwork(track.artwork, 54.dp)
+                Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+                    Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = Forge.rowTitle, color = Forge.text)
+                    Text(state, maxLines = 2, style = Forge.rowSub, color = Forge.secondary)
+                }
+                TextButton({ Downloads.remove(track) }) { Text("Remove", color = Forge.accent) }
+            }
+        }
+        itemsIndexed(Downloads.songs.toList()) { i, _ -> EntryRow(Downloads.songs.toList(), i) }
     }
 }
 
