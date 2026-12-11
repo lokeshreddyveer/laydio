@@ -26,6 +26,7 @@ fun SettingsScreen(equalizer: () -> Unit, sources: () -> Unit, downloads: () -> 
     val context = LocalContext.current
     var autoplay by remember { mutableStateOf(true) }
     var country by remember { mutableStateOf("") }
+    var crossfade by remember { mutableIntStateOf(0) }
     var notice by remember { mutableStateOf<String?>(null) }
     var choosing by remember { mutableStateOf(false) }
     var clearing by remember { mutableStateOf(false) }
@@ -33,7 +34,7 @@ fun SettingsScreen(equalizer: () -> Unit, sources: () -> Unit, downloads: () -> 
     var lastFm by remember { mutableStateOf(false) }
     var addingServer by remember { mutableStateOf(false) }
     val read = { o: JSONObject?, error: String? ->
-        if (o == null) notice = error ?: "That did not work." else { autoplay = o.getBoolean("autoplay"); country = o.getString("country") }
+        if (o == null) notice = error ?: "That did not work." else { autoplay = o.getBoolean("autoplay"); country = o.getString("country"); crossfade = o.optInt("crossfade") }
     }
     LaunchedEffect(Unit) { Engine.settings("get", done = read) }
 
@@ -74,6 +75,20 @@ fun SettingsScreen(equalizer: () -> Unit, sources: () -> Unit, downloads: () -> 
         item {
             SettingRow("Autoplay", "When the queue ends, keep going with similar songs", null) {
                 Switch(autoplay, { autoplay = it; Engine.settings("autoplay", JSONObject().put("flag", it), read) }, colors = SwitchDefaults.colors(checkedTrackColor = Forge.accent))
+            }
+        }
+        item {
+            var open by remember { mutableStateOf(false) }
+            Box {
+                SettingLink("Crossfade", if (crossfade == 0) "Off" else if (crossfade == 1) "1 second" else "$crossfade seconds", { open = true })
+                DropdownMenu(open, { open = false }, containerColor = Forge.elevated) {
+                    (0..10).forEach { n ->
+                        DropdownMenuItem({ Text((if (n == crossfade) "✓ " else "") + if (n == 0) "Off" else "$n s") }, {
+                            open = false
+                            Engine.settings("crossfade", JSONObject().put("to", n)) { o, error -> read(o, error); Playback.refresh() }
+                        })
+                    }
+                }
             }
         }
         item { SettingLink("Equalizer", null, equalizer) }

@@ -24,7 +24,7 @@ data class Library(
 data class Lyrics(val timed: List<Pair<Long, String>>, val plain: String?)
 data class Source(val id: String, val name: String, val enabled: Boolean)
 /** The engine's play queue after a move. [moved] is false when there was nothing to move to. */
-data class QueueState(val tracks: List<Entry>, val index: Int, val shuffle: Boolean, val repeat: String, val moved: Boolean, val shuffleMode: String, val upNext: Entry?, val suggested: List<Boolean>)
+data class QueueState(val tracks: List<Entry>, val index: Int, val shuffle: Boolean, val repeat: String, val moved: Boolean, val shuffleMode: String, val upNext: Entry?, val suggested: List<Boolean>, val crossfade: Int)
 data class Station(val id: String, val name: String, val facts: String, val artwork: String?, val url: String)
 data class Show(val id: String, val title: String, val author: String, val artwork: String?)
 data class Episode(val title: String, val summary: String, val audio: String, val artwork: String?, val published: Long?, val seconds: Int?, val chapters: String? = null)
@@ -126,7 +126,7 @@ object Engine {
         done(json?.let {
             val o = JSONObject(it)
             QueueState(o.getJSONArray("tracks").objects().map { t -> entry("track", t) }, o.optInt("index", 0), o.getBoolean("shuffle"), o.getString("repeatMode"), o.getBoolean("moved"), o.optString("shuffleMode", "smart"), o.optJSONObject("upNext")?.let { t -> entry("track", t) },
-                o.optJSONArray("suggested").let { list -> (0 until (list?.length() ?: 0)).map { n -> list!!.getBoolean(n) } })
+                o.optJSONArray("suggested").let { list -> (0 until (list?.length() ?: 0)).map { n -> list!!.getBoolean(n) } }, o.optInt("crossfade", 0))
         })
     }
 

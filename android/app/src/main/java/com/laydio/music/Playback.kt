@@ -50,7 +50,7 @@ object Playback {
     val position: Long get() = player?.currentPosition ?: 0
     val duration: Long get() = player?.duration?.coerceAtLeast(0) ?: 0
     private val ticker = object : Runnable {
-        override fun run() { clock = position; if (playing && kotlin.math.abs(clock - savedAt) > 5_000) keepPlace(); if (playing) loadAhead(); android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(this, 400) }
+        override fun run() { clock = position; if (playing && kotlin.math.abs(clock - savedAt) > 5_000) keepPlace(); if (playing) { loadAhead(); fadeIntoNext() }; android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(this, 400) }
     }
 
     private var player: Player? = null
@@ -65,6 +65,19 @@ object Playback {
     /** The key of the song loaded behind the playing one, so the change between them has no gap (as on iPhone). */
     private var ahead: String? = null
     private var loadingAhead: String? = null
+    private var fadeSeconds = 0
+    private var crossfade: Crossfade? = null
+
+    private fun fadeIntoNext() {
+        if (direct || ahead == null) return
+        crossfade?.tick(fadeSeconds, position, duration) {
+            player?.seekToNextMediaItem()
+            movedAhead()
+        }
+    }
+
+    /** After a setting that changes how the queue plays. */
+    fun refresh() = edit("get")
 
     private fun loadAhead() {
         val next = upNext ?: return
@@ -115,6 +128,7 @@ object Playback {
 
     private val listener = object : Player.Listener {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) { if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) movedAhead() }
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) { if (!playWhenReady) crossfade?.end() }
         override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying; if (!isPlaying) keepPlace() }
         override fun onPlaybackStateChanged(state: Int) {
             if (state != Player.STATE_ENDED) return
@@ -127,6 +141,7 @@ object Playback {
         if (player != null || connecting) return
         connecting = true
         val app = context.applicationContext
+        crossfade = Crossfade(app) { player }
         val future = MediaController.Builder(app, SessionToken(app, ComponentName(app, PlaybackService::class.java))).buildAsync()
         future.addListener({
             connecting = false
@@ -138,6 +153,7 @@ object Playback {
         queue = state.tracks
         if (state.upNext?.key != upNext?.key) dropAhead()
         upNext = state.upNext
+        fadeSeconds = state.crossfade
         index = state.index
         shuffle = state.shuffle
         shuffleMode = state.shuffleMode
@@ -255,6 +271,7 @@ object Playback {
 
     /** Ends a station or episode and takes the player away. */
     fun close() {
+        crossfade?.end()
         keepPlace()
         episode = null
         remember()
@@ -299,6 +316,7 @@ object Playback {
         queue = listOf(entry); index = 0; shuffle = false; repeat = "off"; message = null
         request++
         val p = player ?: return
+        crossfade?.end()
         p.stop()
         val metadata = MediaMetadata.Builder().setTitle(title).setArtist(subtitle).setArtworkUri(artwork?.let(Uri::parse)).build()
         // Android refuses plain http, and many stations and feeds that list an http address serve the same stream over https.
@@ -343,6 +361,7 @@ object Playback {
     fun jump(at: Int) = move("jump", JSONObject().put("to", at))
 
     private fun start() {
+        crossfade?.end()
         remember()
         val track = current ?: return
         message = null
@@ -375,7 +394,7 @@ object Playback {
 
     /** After a failure the player is idle, so Play prepares it again before playing. */
     fun toggle() { player?.let { if (it.isPlaying) it.pause() else { if (it.playbackState == Player.STATE_IDLE) { message = null; it.prepare() }; it.play() } } }
-    fun seek(ms: Long) { player?.seekTo(ms); if (episode != null) handler.post { keepPlace() } }
+    fun seek(ms: Long) { crossfade?.end(); player?.seekTo(ms); if (episode != null) handler.post { keepPlace() } }
 
     fun next() { if (!direct) move("next") }
 

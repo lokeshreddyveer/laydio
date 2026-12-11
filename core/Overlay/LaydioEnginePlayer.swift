@@ -18,12 +18,14 @@ extension LaydioEngine {
         var upNext: MusicTrack?
         /// True for a song Smart Shuffle mixed in among the person's own.
         var suggested: [Bool]
+        /// Seconds of crossfade into `upNext`; 0 when off or when the two songs run on from one another on a record.
+        var crossfade: Int
     }
     private static var suggestGate = MusicSuggestGate()
 
     private func queueAnswer(moved: Bool = true) -> QueueAnswer {
         QueueAnswer(tracks: queue.entries.map(\.track), index: queue.index, current: queue.current?.track, shuffle: queue.shuffle,
-                    repeatMode: queue.repeatMode.rawValue, moved: moved, auto: queue.entries.map(\.auto), shuffleMode: MusicShuffleModeStore.load().rawValue, upNext: queue.peekNext()?.track, suggested: queue.entries.map(\.suggested))
+                    repeatMode: queue.repeatMode.rawValue, moved: moved, auto: queue.entries.map(\.auto), shuffleMode: MusicShuffleModeStore.load().rawValue, upNext: queue.peekNext()?.track, suggested: queue.entries.map(\.suggested), crossfade: crossfadeIntoNext())
     }
 
     func queueCall(_ method: String, _ a: Arguments) async -> QueueAnswer {
@@ -64,6 +66,12 @@ extension LaydioEngine {
         default: break
         }
         return queueAnswer()
+    }
+
+    private func crossfadeIntoNext() -> Int {
+        guard queue.repeatMode != .one, let now = queue.current?.track, let next = queue.peekNext()?.track,
+              !MusicCrossfade.isContinuous(from: now, to: next) else { return 0 }
+        return Int(MusicCrossfade.length(setting: library.settings.crossfadeSeconds))
     }
 
     /// Smart Shuffle with suggestions: keeps a recommended song after every few of the person's own, as the iPhone's player does.
