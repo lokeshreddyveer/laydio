@@ -11,6 +11,7 @@ extension LaydioEngine {
         var flag: Bool?
         var mode: String?
         var to: Int?
+        var bands: [Double]?
     }
 
     struct LibraryAnswer: Encodable, Sendable {
@@ -54,6 +55,7 @@ extension LaydioEngine {
         case "more": return await more(try need(a.track))
         case _ where method.hasPrefix("queue."): return await queueCall(method, a)
         case "radio.station": return try await radioCall(method, a)
+        case "equalizer": return equalizerCall(a)
         case _ where method.hasPrefix("radio.") || method.hasPrefix("podcast.") || method.hasPrefix("explore."): return try await mediaCall(method, a)
         default: throw MusicError.unsupported(method)
         }

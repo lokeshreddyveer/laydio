@@ -1,0 +1,182 @@
+package com.laydio.music
+
+import android.content.Context
+import android.content.SharedPreferences
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.media3.common.C
+import androidx.media3.common.audio.AudioProcessor
+import androidx.media3.common.audio.BaseAudioProcessor
+import java.nio.ByteBuffer
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.pow
+import kotlin.math.sin
+import kotlin.math.sqrt
+import org.json.JSONArray
+import org.json.JSONObject
+
+class ToneSection(val kind: String, val hz: Double, val gainDB: Double, val q: Double)
+/** What the audio thread applies. Replaced whole, never changed. */
+class Tone(val sections: List<ToneSection>, val preampDB: Double)
+class TonePreset(val id: String, val title: String, val gains: List<Double>)
+
+/** The equalizer's settings. The curve, presets and preamp come from the shared engine. */
+object ToneControl {
+    @Volatile var tone = Tone(emptyList(), 0.0)
+        private set
+    var enabled by mutableStateOf(false)
+        private set
+    var bands by mutableStateOf(List(7) { 0.0 })
+        private set
+    var centres by mutableStateOf<List<Double>>(emptyList())
+        private set
+    var presets by mutableStateOf<List<TonePreset>>(emptyList())
+        private set
+    var preset by mutableStateOf<String?>(null)
+        private set
+    private var prefs: SharedPreferences? = null
+    private var request = 0
+
+    fun init(context: Context) {
+        if (prefs != null) return
+        val p = context.getSharedPreferences("equalizer", Context.MODE_PRIVATE)
+        prefs = p
+        enabled = p.getBoolean("enabled", false)
+        p.getString("bands", null)?.split(",")?.mapNotNull { it.toDoubleOrNull() }?.takeIf { it.size == 7 }?.let { bands = it }
+        refresh()
+    }
+
+    fun turn(on: Boolean) { enabled = on; refresh() }
+    /** Moving a band or choosing a preset switches the equalizer on, as on iPhone. */
+    fun set(gains: List<Double>) { bands = gains; enabled = true; refresh() }
+    fun drag(band: Int, gain: Double) { bands = bands.toMutableList().also { it[band] = gain } }
+
+    fun refresh() {
+        prefs?.edit()?.putBoolean("enabled", enabled)?.putString("bands", bands.joinToString(","))?.apply()
+        val mine = ++request
+        Engine.equalizer(enabled, bands) { o -> if (o != null && mine == request) read(o) }
+    }
+
+    private fun read(o: JSONObject) {
+        fun JSONArray.numbers() = (0 until length()).map { getDouble(it) }
+        centres = o.getJSONArray("centres").numbers()
+        val list = o.getJSONArray("presets")
+        presets = (0 until list.length()).map { list.getJSONObject(it) }.map { TonePreset(it.getString("id"), it.getString("title"), it.getJSONArray("gains").numbers()) }
+        preset = o.optString("preset").ifEmpty { null }
+        val s = o.getJSONArray("sections")
+        tone = Tone((0 until s.length()).map { s.getJSONObject(it) }.map { ToneSection(it.getString("kind"), it.getDouble("hz"), it.getDouble("gainDB"), it.getDouble("q")) }, o.getDouble("preampDB"))
+    }
+}
+
+/** Runs the curve over the decoded audio: one biquad per section (the standard audio-EQ shelf and peaking filters), then the preamp. */
+class ToneProcessor : BaseAudioProcessor() {
+    private var applied: Tone? = null
+    private var filters = emptyList<DoubleArray>()
+    private var state = DoubleArray(0)
+    private var preamp = 1.0
+
+    override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat =
+        if (inputAudioFormat.encoding == C.ENCODING_PCM_16BIT) inputAudioFormat else AudioProcessor.AudioFormat.NOT_SET
+
+    override fun queueInput(inputBuffer: ByteBuffer) {
+        val size = inputBuffer.remaining()
+        if (size == 0) return
+        val output = replaceOutputBuffer(size)
+        val tone = ToneControl.tone
+        if (tone !== applied) prepare(tone)
+        if (filters.isEmpty()) { output.put(inputBuffer); output.flip(); return }
+        val channels = inputAudioFormat.channelCount
+        var channel = 0
+        while (inputBuffer.remaining() >= 2) {
+            var x = inputBuffer.short.toDouble() * preamp
+            filters.forEachIndexed { i, f ->
+                // Transposed direct form II: two remembered values per filter and channel.
+                val at = (i * channels + channel) * 2
+                val y = f[0] * x + state[at]
+                state[at] = f[1] * x - f[3] * y + state[at + 1]
+                state[at + 1] = f[2] * x - f[4] * y
+                x = y
+            }
+            output.putShort(x.coerceIn(-32768.0, 32767.0).toInt().toShort())
+            channel = (channel + 1) % channels
+        }
+        output.flip()
+    }
+
+    private fun prepare(tone: Tone) {
+        applied = tone
+        val rate = inputAudioFormat.sampleRate.toDouble()
+        val before = filters.size
+        filters = tone.sections.map { coefficients(it, rate) }
+        preamp = 10.0.pow(tone.preampDB / 20)
+        if (filters.size != before || state.size != filters.size * inputAudioFormat.channelCount * 2) state = DoubleArray(filters.size * inputAudioFormat.channelCount * 2)
+    }
+
+    /** b0, b1, b2, a1, a2 (divided by a0). */
+    private fun coefficients(s: ToneSection, rate: Double): DoubleArray {
+        val a = 10.0.pow(s.gainDB / 40)
+        val w = 2 * PI * minOf(s.hz, rate * 0.45) / rate
+        val cw = cos(w)
+        val alpha = sin(w) / (2 * s.q)
+        val t = 2 * sqrt(a) * alpha
+        val c = when (s.kind) {
+            "bell" -> doubleArrayOf(1 + alpha * a, -2 * cw, 1 - alpha * a, 1 + alpha / a, -2 * cw, 1 - alpha / a)
+            "lowShelf" -> doubleArrayOf(a * ((a + 1) - (a - 1) * cw + t), 2 * a * ((a - 1) - (a + 1) * cw), a * ((a + 1) - (a - 1) * cw - t),
+                (a + 1) + (a - 1) * cw + t, -2 * ((a - 1) + (a + 1) * cw), (a + 1) + (a - 1) * cw - t)
+            else -> doubleArrayOf(a * ((a + 1) + (a - 1) * cw + t), -2 * a * ((a - 1) + (a + 1) * cw), a * ((a + 1) + (a - 1) * cw - t),
+                (a + 1) - (a - 1) * cw + t, 2 * ((a - 1) - (a + 1) * cw), (a + 1) - (a - 1) * cw - t)
+        }
+        return doubleArrayOf(c[0] / c[3], c[1] / c[3], c[2] / c[3], c[4] / c[3], c[5] / c[3])
+    }
+
+    override fun onFlush() { state.fill(0.0) }
+    override fun onReset() { applied = null; filters = emptyList(); state = DoubleArray(0) }
+}
+
+@Composable
+fun EqualizerScreen() {
+    LaunchedEffect(Unit) { ToneControl.refresh() }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 170.dp)) {
+        item {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Equalizer", Modifier.weight(1f), style = Forge.rowTitle, color = Forge.text)
+                Switch(ToneControl.enabled, { ToneControl.turn(it) }, colors = SwitchDefaults.colors(checkedTrackColor = Forge.accent))
+            }
+        }
+        item {
+            LazyRow(contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(ToneControl.presets) { p ->
+                    val on = ToneControl.enabled && ToneControl.preset == p.id
+                    Text(p.title, Modifier.clip(RoundedCornerShape(20.dp)).background(if (on) Forge.accent else Forge.elevated).clickable { ToneControl.set(p.gains) }.padding(horizontal = 14.dp, vertical = 8.dp),
+                        color = if (on) Color.Black else Forge.text, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+        items(ToneControl.centres.size) { i ->
+            val hz = ToneControl.centres[i]
+            val gain = ToneControl.bands[i]
+            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(if (hz >= 1000) "${(hz / 1000).toInt()} kHz" else "${hz.toInt()} Hz", Modifier.width(64.dp), style = Forge.rowSub, color = Forge.secondary)
+                Slider(gain.toFloat(), { ToneControl.drag(i, Math.round(it * 2) / 2.0) }, Modifier.weight(1f).padding(horizontal = 8.dp), valueRange = -12f..12f,
+                    onValueChangeFinished = { ToneControl.set(ToneControl.bands) },
+                    colors = SliderDefaults.colors(thumbColor = Forge.accent, activeTrackColor = Forge.accent))
+                Text("%+.1f".format(gain), Modifier.width(44.dp), style = Forge.rowSub, color = Forge.text)
+            }
+        }
+        item { TextButton({ ToneControl.set(List(7) { 0.0 }) }, Modifier.padding(horizontal = 12.dp)) { Text("Reset", color = Forge.accent) } }
+    }
+}

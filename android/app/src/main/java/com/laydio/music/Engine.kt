@@ -134,6 +134,10 @@ object Engine {
         done(o?.getString("name"), o?.getJSONArray("tracks")?.objects()?.map { entry("track", it) } ?: emptyList())
     }
 
+    fun equalizer(on: Boolean, bands: List<Double>, done: (JSONObject?) -> Unit) = call("equalizer", JSONObject().put("flag", on).put("bands", JSONArray(bands))) { json ->
+        done(json?.let { JSONObject(it) })
+    }
+
     fun stations(mode: String, name: String = "", done: (List<Station>?) -> Unit) = call("radio.list", JSONObject().put("mode", mode).put("name", name)) { json ->
         done(json?.let { JSONArray(it).objects().map { o ->
             val facts = listOfNotNull(o.optString("country").ifEmpty { null }, o.optJSONArray("tags")?.let { t -> (0 until minOf(2, t.length())).joinToString(", ") { t.getString(it) } }?.ifEmpty { null }).joinToString(" · ")
