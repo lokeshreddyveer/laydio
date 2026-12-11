@@ -155,6 +155,16 @@ fun PodcastsScreen() {
 @Composable
 fun ShowScreen(state: ShowState) {
     val page = state.page ?: return if (state.failed) Text("This show would not load.", Modifier.padding(24.dp), color = Forge.secondary) else LinearProgressIndicator(Modifier.fillMaxWidth())
+    // Which episodes are finished or part-heard; asked again when playback starts or stops.
+    var places by remember { mutableStateOf(emptyMap<String, String>()) }
+    LaunchedEffect(page, Playback.playing) {
+        Engine.podcast("places", org.json.JSONObject().put("query", page.episodes.joinToString("\n") { it.audio })) { json ->
+            val list = json?.let { org.json.JSONArray(it) } ?: return@podcast
+            places = (0 until list.length()).map { list.getJSONObject(it) }.associate {
+                it.getString("url") to if (it.optBoolean("played")) "Played" else "${(it.optInt("secondsLeft") + 59) / 60} min left"
+            }
+        }
+    }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 170.dp)) {
         item {
             Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -165,10 +175,10 @@ fun ShowScreen(state: ShowState) {
             }
         }
         items(page.episodes) { e ->
-            Row(Modifier.fillMaxWidth().clickable { Playback.playAddress(e.title, page.title, e.artwork ?: page.artwork, e.audio, page.title, "episode", e.summary) }.padding(start = 20.dp, end = 12.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().clickable { Playback.playAddress(e.title, page.title, e.artwork ?: page.artwork, e.audio, page.title, "episode", e.summary, state.show.id) }.padding(start = 20.dp, end = 12.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(e.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = Forge.rowTitle, color = Forge.text)
-                    val minutes = e.seconds?.let { "${it / 60} min" }
+                    val minutes = places[e.audio] ?: e.seconds?.let { "${it / 60} min" }
                     Text(listOfNotNull(e.published?.let { java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(it)) }, minutes).joinToString(" · "), style = Forge.rowSub, color = Forge.secondary)
                 }
             }

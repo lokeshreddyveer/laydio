@@ -43,7 +43,7 @@ object Playback {
     val position: Long get() = player?.currentPosition ?: 0
     val duration: Long get() = player?.duration?.coerceAtLeast(0) ?: 0
     private val ticker = object : Runnable {
-        override fun run() { clock = position; android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(this, 400) }
+        override fun run() { clock = position; if (playing && kotlin.math.abs(clock - savedAt) > 5_000) keepPlace(); android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(this, 400) }
     }
 
     private var player: Player? = null
@@ -54,8 +54,11 @@ object Playback {
     private var direct = false
 
     private val listener = object : Player.Listener {
-        override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
-        override fun onPlaybackStateChanged(state: Int) { if (state == Player.STATE_ENDED && !direct) move("next", JSONObject().put("flag", true)) }
+        override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying; if (!isPlaying) keepPlace() }
+        override fun onPlaybackStateChanged(state: Int) {
+            if (state != Player.STATE_ENDED) return
+            if (direct) keepPlace(ended = true) else move("next", JSONObject().put("flag", true))
+        }
         override fun onPlayerError(error: PlaybackException) { playing = false; message = "This song would not play." }
     }
 
@@ -155,18 +158,36 @@ object Playback {
 
     fun changeSpeed(to: Float) { speed = to; player?.setPlaybackSpeed(to) }
 
-    fun skip(seconds: Int) { player?.let { it.seekTo((it.currentPosition + seconds * 1000L).coerceAtLeast(0)) } }
+    fun skip(seconds: Int) { player?.let { seek((it.currentPosition + seconds * 1000L).coerceAtLeast(0)) } }
 
     /** Ends a station or episode and takes the player away. */
     fun close() {
+        keepPlace()
+        episode = null
         request++
         player?.stop()
         player?.clearMediaItems()
         queue = emptyList(); index = 0; direct = false; setSleep(0)
     }
 
-    /** [kind] is "episode" for a podcast and "live" for a radio station. */
-    fun playAddress(title: String, subtitle: String, artwork: String?, url: String, from: String, kind: String, about: String = "") {
+    /** The episode now in the player: its address, title, show and the show's feed, so its place can be kept. */
+    private var episode: JSONObject? = null
+    private var savedAt = 0L
+
+    /** Keeps the playing episode's place, as the iPhone does while it plays, on pause and when something else starts. */
+    private fun keepPlace(ended: Boolean = false) {
+        val e = episode ?: return
+        val length = duration
+        val at = if (ended) length else position
+        if (at <= 0) return
+        savedAt = at
+        Engine.podcast("progress", JSONObject(e.toString()).put("ms", at).put("to", length / 1000))
+    }
+
+    /** [kind] is "episode" for a podcast and "live" for a radio station. [feed] is the show's feed address. */
+    fun playAddress(title: String, subtitle: String, artwork: String?, url: String, from: String, kind: String, about: String = "", feed: String = "") {
+        keepPlace()
+        episode = null
         remember()
         direct = true
         station = null
@@ -180,12 +201,24 @@ object Playback {
         val metadata = MediaMetadata.Builder().setTitle(title).setArtist(subtitle).setArtworkUri(artwork?.let(Uri::parse)).build()
         // Android refuses plain http, and many stations and feeds that list an http address serve the same stream over https.
         val secure = if (url.startsWith("http://", true)) "https://" + url.substring(7) else url
-        p.setMediaItem(MediaItem.Builder().setMediaId(url).setUri(secure).setMediaMetadata(metadata).build())
+        val item = MediaItem.Builder().setMediaId(url).setUri(secure).setMediaMetadata(metadata).build()
         p.setPlaybackSpeed(if (kind == "episode") speed else 1f)
-        p.prepare(); p.play()
+        if (kind != "episode") { p.setMediaItem(item); p.prepare(); p.play(); return }
+        val info = JSONObject().put("id", url).put("name", title).put("query", subtitle).put("mode", feed)
+        val mine = request
+        Engine.podcast("place", info) { json ->
+            if (mine != request) return@podcast
+            val start = json?.let { JSONObject(it).optLong("ms") } ?: 0
+            // The start position goes in with the item: a seek sent separately is lost while the service is still taking the item.
+            p.setMediaItem(item, start)
+            episode = info; savedAt = start
+            p.prepare(); p.play()
+        }
     }
 
     fun play(list: List<Entry>, at: Int, from: String? = null) {
+        keepPlace()
+        episode = null
         direct = false
         station = null
         sourceName = from
@@ -228,7 +261,7 @@ object Playback {
 
     /** After a failure the player is idle, so Play prepares it again before playing. */
     fun toggle() { player?.let { if (it.isPlaying) it.pause() else { if (it.playbackState == Player.STATE_IDLE) { message = null; it.prepare() }; it.play() } } }
-    fun seek(ms: Long) { player?.seekTo(ms) }
+    fun seek(ms: Long) { player?.seekTo(ms); if (episode != null) handler.post { keepPlace() } }
 
     fun next() { if (!direct) move("next") }
 

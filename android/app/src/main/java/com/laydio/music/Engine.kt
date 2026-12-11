@@ -176,6 +176,8 @@ object Engine {
         done((0 until (list?.length() ?: 0)).mapNotNull { list!!.getJSONObject(it).optJSONObject("artist") })
     }
 
+    fun podcast(method: String, arguments: JSONObject, done: (String?) -> Unit = {}) = call("podcast.$method", arguments, done)
+
     fun lastFm(method: String, arguments: JSONObject, done: (JSONObject?, String?) -> Unit) = ask({ Native.call("lastfm.$method".toByteArray(), arguments.toString().toByteArray(), it) }) { ok, json ->
         if (ok) done(JSONObject(json), null) else done(null, json)
     }
