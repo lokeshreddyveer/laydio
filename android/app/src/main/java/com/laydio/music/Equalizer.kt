@@ -48,6 +48,15 @@ object ToneControl {
         private set
     var preset by mutableStateOf<String?>(null)
         private set
+    /** -1 (left only) to 1 (right only), and one mix for both ears. Both work with the equalizer off, as on iPhone. */
+    @Volatile var balanceNow = 0f
+        private set
+    @Volatile var monoNow = false
+        private set
+    var balance by mutableStateOf(0f)
+        private set
+    var mono by mutableStateOf(false)
+        private set
     private var prefs: SharedPreferences? = null
     private var request = 0
 
@@ -56,9 +65,19 @@ object ToneControl {
         val p = context.getSharedPreferences("equalizer", Context.MODE_PRIVATE)
         prefs = p
         enabled = p.getBoolean("enabled", false)
+        balance(p.getFloat("balance", 0f))
+        mono(p.getBoolean("mono", false))
         p.getString("bands", null)?.split(",")?.mapNotNull { it.toDoubleOrNull() }?.takeIf { it.size == 7 }?.let { bands = it }
         refresh()
     }
+
+    fun balance(to: Float) {
+        // Close to the middle is the middle.
+        balance = if (kotlin.math.abs(to) < 0.04f) 0f else to.coerceIn(-1f, 1f)
+        balanceNow = balance
+        prefs?.edit()?.putFloat("balance", balance)?.apply()
+    }
+    fun mono(on: Boolean) { mono = on; monoNow = on; prefs?.edit()?.putBoolean("mono", on)?.apply() }
 
     fun turn(on: Boolean) { enabled = on; refresh() }
     /** Moving a band or choosing a preset switches the equalizer on, as on iPhone. */
@@ -98,7 +117,7 @@ class ToneProcessor : BaseAudioProcessor() {
         val output = replaceOutputBuffer(size)
         val tone = ToneControl.tone
         if (tone !== applied) prepare(tone)
-        if (filters.isEmpty()) { output.put(inputBuffer); output.flip(); return }
+        if (filters.isEmpty()) { output.put(inputBuffer); output.flip(); stereo(output); return }
         val channels = inputAudioFormat.channelCount
         var channel = 0
         while (inputBuffer.remaining() >= 2) {
@@ -115,6 +134,25 @@ class ToneProcessor : BaseAudioProcessor() {
             channel = (channel + 1) % channels
         }
         output.flip()
+        stereo(output)
+    }
+
+    /** Balance quietens the far side and leaves the near side at full level; mono folds the sides into the middle. */
+    private fun stereo(output: ByteBuffer) {
+        val balance = ToneControl.balanceNow
+        val mono = ToneControl.monoNow
+        if (inputAudioFormat.channelCount != 2 || (balance == 0f && !mono)) return
+        val leftGain = if (balance > 0) 1 - balance else 1f
+        val rightGain = if (balance < 0) 1 + balance else 1f
+        var at = output.position()
+        while (at + 3 < output.limit()) {
+            var l = output.getShort(at).toFloat()
+            var r = output.getShort(at + 2).toFloat()
+            if (mono) { l = (l + r) * 0.5f; r = l }
+            output.putShort(at, (l * leftGain).toInt().toShort())
+            output.putShort(at + 2, (r * rightGain).toInt().toShort())
+            at += 4
+        }
     }
 
     private fun prepare(tone: Tone) {
@@ -178,5 +216,21 @@ fun EqualizerScreen() {
             }
         }
         item { TextButton({ ToneControl.set(List(7) { 0.0 }) }, Modifier.padding(horizontal = 12.dp)) { Text("Reset", color = Forge.accent) } }
+        item {
+            Column(Modifier.padding(horizontal = 20.dp)) {
+                val b = ToneControl.balance
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Balance", Modifier.weight(1f), style = Forge.rowTitle, color = Forge.text)
+                    Text(if (b == 0f) "Centre" else "${Math.round(kotlin.math.abs(b) * 100)}% ${if (b < 0) "left" else "right"}", style = Forge.rowSub, color = Forge.secondary)
+                    TextButton({ ToneControl.balance(0f) }, enabled = b != 0f) { Text("Centre") }
+                }
+                Slider(b, { ToneControl.balance(it) }, valueRange = -1f..1f, colors = SliderDefaults.colors(thumbColor = Forge.accent, activeTrackColor = Forge.accent))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Mono", Modifier.weight(1f), style = Forge.rowTitle, color = Forge.text)
+                    Switch(ToneControl.mono, { ToneControl.mono(it) }, colors = SwitchDefaults.colors(checkedTrackColor = Forge.accent))
+                }
+                Text("Mono plays the same mix in both ears. Balance and mono work even when the equalizer is off.", style = Forge.rowSub, color = Forge.tertiary)
+            }
+        }
     }
 }
