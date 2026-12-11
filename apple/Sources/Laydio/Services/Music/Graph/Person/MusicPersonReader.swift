@@ -195,10 +195,13 @@ actor MusicPersonReader {
     // MARK: film links
 
     /// The film a song or album belongs to: a stated `featuredIn` / `soundtrackOf` first, else the soundtrack link of the release it is on.
+    // The Windows Swift 6.4.3 compiler's optimizer crashes on this function (SimplifyCFG assertion), so it is built unoptimized there.
+    #if os(Windows)
+    @_optimize(none)
+    #endif
     func filmLink(of work: MusicEntityID) async -> FilmLink? {
         if let cached = filmCache[work] { return cached }
         let out = await outgoing(work)
-        // No nested function mutating `best`: the optimizer of the Windows Swift 6.4.3 compiler crashes on it.
         var links = out.filter { $0.predicate == .featuredIn || $0.predicate == .soundtrackOf }.compactMap { Self.filmLink($0, viaRelease: false) }
         if links.isEmpty {
             for r in out where r.predicate == .trackOn {
