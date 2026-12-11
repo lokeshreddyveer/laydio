@@ -1078,6 +1078,7 @@ Services/Music/Visualizer/MusicVisualizerAnalysis.swift
 Services/Podcasts/PodcastCatalog.swift
 Services/Podcasts/PodcastDiscovery.swift
 Services/Podcasts/PodcastDownloads.swift
+Services/Podcasts/PodcastExtras.swift
 Services/Podcasts/PodcastFeedStore.swift
 Services/Podcasts/PodcastGlobalSearch.swift
 Services/Podcasts/PodcastLibrary.swift

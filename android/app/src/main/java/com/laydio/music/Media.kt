@@ -1,6 +1,7 @@
 package com.laydio.music
 
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.Icons
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -151,14 +152,29 @@ fun PodcastsScreen() {
     var genre by remember { mutableIntStateOf(0) }
     var shows by remember { mutableStateOf<List<Show>?>(null) }
     var failed by remember { mutableStateOf(false) }
+    var words by remember { mutableStateOf("") }
+    var asked by remember { mutableStateOf("") }
+    var found by remember { mutableStateOf<List<Show>?>(null) }
     LaunchedEffect(genre) {
         shows = null; failed = false
         Engine.topShows(genres[genre].first) { shows = it.orEmpty(); failed = it == null }
     }
+    LaunchedEffect(asked) {
+        found = null
+        if (asked.isNotEmpty()) { val mine = asked; Engine.searchShows(mine) { if (mine == asked) { found = it.orEmpty(); failed = it == null } } }
+    }
     LaunchedEffect(Playback.playing) { PodcastHome.load() }
-    val list = shows
+    val searching = asked.isNotEmpty()
+    val list = if (searching) found else shows
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 170.dp)) {
-        if (PodcastHome.unfinished.isNotEmpty()) {
+        item {
+            OutlinedTextField(words, { words = it; if (it.isBlank()) asked = "" }, Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp), singleLine = true,
+                placeholder = { Text("Search podcasts") },
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
+                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { asked = words.trim() }),
+                trailingIcon = { if (words.isNotEmpty()) IconButton({ words = ""; asked = "" }) { Icon(Icons.Default.Close, "Clear search", tint = Forge.secondary) } })
+        }
+        if (!searching && PodcastHome.unfinished.isNotEmpty()) {
             item { Text("Continue listening", Modifier.padding(20.dp, 8.dp), style = Forge.sectionTitle, color = Forge.text) }
             item {
                 LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -172,7 +188,7 @@ fun PodcastsScreen() {
                 }
             }
         }
-        if (PodcastHome.following.isNotEmpty()) {
+        if (!searching && PodcastHome.following.isNotEmpty()) {
             item { Text("Your shows", Modifier.padding(20.dp, 20.dp, 20.dp, 8.dp), style = Forge.sectionTitle, color = Forge.text) }
             item {
                 LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -185,7 +201,7 @@ fun PodcastsScreen() {
                 }
             }
         }
-        item { Chips(genres.map { it.second }, genre) { genre = it } }
+        if (!searching) item { Chips(genres.map { it.second }, genre) { genre = it } }
         if (list == null) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
         else if (list.isEmpty()) item { Text(if (failed) "The podcast directory could not be reached." else "No shows found.", Modifier.padding(24.dp), color = Forge.secondary) }
         items(list.orEmpty()) { s ->
@@ -230,11 +246,25 @@ fun ShowScreen(state: ShowState) {
             }
         }
         items(page.episodes) { e ->
-            Row(Modifier.fillMaxWidth().clickable { Playback.playAddress(e.title, page.title, e.artwork ?: page.artwork, e.audio, page.title, "episode", e.summary, state.show.id) }.padding(start = 20.dp, end = 12.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().clickable { Playback.playAddress(e.title, page.title, e.artwork ?: page.artwork, e.audio, page.title, "episode", e.summary, state.show.id, e.chapters) }.padding(start = 20.dp, end = 12.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(e.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = Forge.rowTitle, color = Forge.text)
                     val minutes = places[e.audio] ?: e.seconds?.let { "${it / 60} min" }
                     Text(listOfNotNull(e.published?.let { java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(it)) }, minutes).joinToString(" · "), style = Forge.rowSub, color = Forge.secondary)
+                }
+                Box {
+                    var more by remember { mutableStateOf(false) }
+                    val info = { org.json.JSONObject().put("id", e.audio).put("name", e.title).put("query", page.title).put("mode", state.show.id).put("image", e.artwork ?: page.artwork).put("chapters", e.chapters) }
+                    val done = places[e.audio] == "Played"
+                    IconButton({ more = true }) { Icon(Icons.Default.MoreHoriz, "More", tint = Forge.secondary) }
+                    DropdownMenu(more, { more = false }, containerColor = Forge.elevated) {
+                        DropdownMenuItem({ Text("Play Next") }, { more = false; Engine.podcast("queue", info().put("to", 2)) })
+                        DropdownMenuItem({ Text("Add to Up Next") }, { more = false; Engine.podcast("queue", info().put("to", 1)) })
+                        DropdownMenuItem({ Text(if (done) "Mark as Unplayed" else "Mark as Played") }, {
+                            more = false
+                            Engine.podcast("mark", info().put("flag", !done)) { places = if (done) places - e.audio else places + (e.audio to "Played") }
+                        })
+                    }
                 }
             }
         }

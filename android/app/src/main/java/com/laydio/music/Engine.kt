@@ -27,7 +27,7 @@ data class Source(val id: String, val name: String, val enabled: Boolean)
 data class QueueState(val tracks: List<Entry>, val index: Int, val shuffle: Boolean, val repeat: String, val moved: Boolean, val shuffleMode: String, val upNext: Entry?, val suggested: List<Boolean>)
 data class Station(val id: String, val name: String, val facts: String, val artwork: String?, val url: String)
 data class Show(val id: String, val title: String, val author: String, val artwork: String?)
-data class Episode(val title: String, val summary: String, val audio: String, val artwork: String?, val published: Long?, val seconds: Int?)
+data class Episode(val title: String, val summary: String, val audio: String, val artwork: String?, val published: Long?, val seconds: Int?, val chapters: String? = null)
 data class ShowPage(val title: String, val author: String, val summary: String, val artwork: String?, val episodes: List<Episode>)
 data class Stream(val url: String, val headers: Map<String, String>)
 
@@ -226,7 +226,7 @@ object Engine {
             ShowPage(o.getString("title"), o.optString("author"), o.optString("summary"), o.optString("artwork").ifEmpty { null },
                 o.getJSONArray("episodes").objects().map { e ->
                     Episode(e.getString("title"), e.optString("summary"), e.getString("audio"), e.optString("artwork").ifEmpty { null },
-                        if (e.has("published")) e.getLong("published") else null, if (e.has("seconds")) e.getInt("seconds") else null)
+                        if (e.has("published")) e.getLong("published") else null, if (e.has("seconds")) e.getInt("seconds") else null, e.optString("chapters").ifEmpty { null })
                 })
         })
     }

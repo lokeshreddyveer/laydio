@@ -118,7 +118,7 @@ object Playback {
         override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying; if (!isPlaying) keepPlace() }
         override fun onPlaybackStateChanged(state: Int) {
             if (state != Player.STATE_ENDED) return
-            if (direct) keepPlace(ended = true) else move("next", JSONObject().put("flag", true))
+            if (direct) { keepPlace(ended = true); nextEpisode() } else move("next", JSONObject().put("flag", true))
         }
         override fun onPlayerError(error: PlaybackException) { playing = false; message = "This song would not play." }
     }
@@ -214,6 +214,29 @@ object Playback {
     /** The episode's notes, when its feed gives any. */
     var notes by mutableStateOf("")
         private set
+    /** The playing episode's chapters as (start in ms, title); empty when the feed names none. */
+    var chapters by mutableStateOf<List<Pair<Long, String>>>(emptyList())
+        private set
+
+    /** An episode ended: Up Next, else the show's next one. */
+    private fun nextEpisode() {
+        val e = episode ?: return
+        episode = null
+        val mine = request
+        Engine.podcast("next", e) { json ->
+            if (mine != request) return@podcast
+            val n = json?.let { JSONObject(it).optJSONObject("next") } ?: return@podcast
+            playEpisode(n)
+        }
+    }
+
+    /** Plays an episode as the engine describes it (Up Next, follow-on). */
+    fun playEpisode(n: JSONObject) = playAddress(n.getString("title"), n.getString("show"), n.optString("artwork").ifEmpty { null }, n.getString("url"), n.getString("show"), "episode",
+        n.optString("summary"), n.optString("feed"), n.optString("chapters").ifEmpty { null })
+
+    /** What the engine needs to know about the playing episode, for marking it or queueing it. */
+    val episodeInfo: JSONObject? get() = episode?.let { JSONObject(it.toString()) }
+
     /** When the sleep timer will pause playback; null when it is off. */
     var sleepAt by mutableStateOf<Long?>(null)
         private set
@@ -256,7 +279,7 @@ object Playback {
     }
 
     /** [kind] is "episode" for a podcast and "live" for a radio station. [feed] is the show's feed address. */
-    fun playAddress(title: String, subtitle: String, artwork: String?, url: String, from: String, kind: String, about: String = "", feed: String = "") {
+    fun playAddress(title: String, subtitle: String, artwork: String?, url: String, from: String, kind: String, about: String = "", feed: String = "", chaptersAt: String? = null) {
         keepPlace()
         episode = null
         remember()
@@ -266,6 +289,13 @@ object Playback {
         sourceName = from
         val entry = Entry(kind, title, subtitle, artwork, url, url)
         notes = about
+        chapters = emptyList()
+        chaptersAt?.let { address ->
+            Engine.podcast("chapters", JSONObject().put("id", address)) { json ->
+                val list = json?.let { org.json.JSONArray(it) } ?: return@podcast
+                if (current?.key == url) chapters = (0 until list.length()).map { list.getJSONObject(it).let { c -> c.getLong("ms") to c.getString("title") } }
+            }
+        }
         queue = listOf(entry); index = 0; shuffle = false; repeat = "off"; message = null
         request++
         val p = player ?: return
@@ -276,7 +306,7 @@ object Playback {
         val item = MediaItem.Builder().setMediaId(url).setUri(secure).setMediaMetadata(metadata).build()
         p.setPlaybackSpeed(if (kind == "episode") speed else 1f)
         if (kind != "episode") { p.setMediaItem(item); p.prepare(); p.play(); return }
-        val info = JSONObject().put("id", url).put("name", title).put("query", subtitle).put("mode", feed).put("image", artwork)
+        val info = JSONObject().put("id", url).put("name", title).put("query", subtitle).put("mode", feed).put("image", artwork).put("chapters", chaptersAt)
         val mine = request
         Engine.podcast("place", info) { json ->
             if (mine != request) return@podcast

@@ -8,6 +8,10 @@ extension LaydioEngine {
     struct Unfinished: Encodable, Sendable { var url: String, title: String, show: String, feed: String, artwork: String?, secondsLeft: Int? }
     struct PodcastHomeAnswer: Encodable, Sendable { var following: [ShowCard], unfinished: [Unfinished] }
 
+    struct QueuedEpisode: Encodable, Sendable { var url: String, title: String, show: String, feed: String, artwork: String?, summary: String, chapters: String? }
+    struct NextEpisodeAnswer: Encodable, Sendable { var next: QueuedEpisode? }
+    struct ChapterAnswer: Encodable, Sendable { var ms: Int, title: String }
+
     private static let podcastPlaces = PodcastLibrary(defaults: .app)
 
     func podcastPlaceCall(_ method: String, _ a: Arguments) async throws -> any Encodable & Sendable {
@@ -35,6 +39,35 @@ extension LaydioEngine {
                 let left = PodcastCompletion.remaining(position: p.position, duration: p.duration).map(Int.init)
                 return PlaceAnswer(url: url, ms: Int(p.position * 1000), secondsLeft: left, played: p.played)
             }
+        case "podcast.mark":
+            // `flag` marks it played, otherwise unplayed.
+            library.markPlayed(try episodeRef(try need(a.id), a), a.flag ?? true)
+            return [QueuedEpisode]()
+        case "podcast.queue":
+            // Up Next. `to` says what to do: 0 lists,
+            // 1 adds last, 2 plays next, 3 removes, 4 empties it.
+            switch a.to ?? 0 {
+            case 1: library.addToQueue(try episodeRef(try need(a.id), a))
+            case 2: library.playNext(try episodeRef(try need(a.id), a))
+            case 3: library.removeFromQueue(LocalMedia.itemID(try need(a.id)))
+            case 4: library.clearQueue()
+            default: break
+            }
+            return library.queue.map(queued)
+        case "podcast.next":
+            // The episode that ended is played; then Up Next, else the show's next unplayed episode, as on iPhone.
+            let ref = try episodeRef(try need(a.id), a)
+            library.markPlayed(ref, true)
+            if let n = library.popQueue() { return NextEpisodeAnswer(next: queued(n)) }
+            guard library.continuesShow, let address = a.mode.flatMap(URL.init(string:)),
+                  let feed = try? await PodcastService(defaults: .app).load(address),
+                  let e = PodcastShowOrder.neighbour(of: ref, in: feed, forward: true, isPlayed: { library.progress(of: $0)?.played ?? false })
+            else { return NextEpisodeAnswer(next: nil) }
+            let show = PodcastSubscription(feedURL: address, title: ref.showTitle, author: "", artwork: feed.artwork)
+            return NextEpisodeAnswer(next: queued(PodcastEpisodeRef(e, show: show, showArtwork: feed.artwork)))
+        case "podcast.chapters":
+            guard let address = a.id.flatMap(URL.init(string:)) else { throw MusicError.notFound }
+            return PodcastExtras.parseChapters(try await PodcastService(defaults: .app).data(address)).map { ChapterAnswer(ms: Int($0.start * 1000), title: $0.title) }
         case "podcast.home":
             return podcastHome()
         case "podcast.follow":
@@ -45,6 +78,11 @@ extension LaydioEngine {
             return podcastHome()
         default: throw MusicError.unsupported(method)
         }
+    }
+
+    private func queued(_ r: PodcastEpisodeRef) -> QueuedEpisode {
+        QueuedEpisode(url: r.audioURL.absoluteString, title: r.title, show: r.showTitle, feed: r.feedURL.absoluteString, artwork: r.artwork?.absoluteString,
+                      summary: r.summary, chapters: r.chaptersURL?.absoluteString)
     }
 
     private func podcastHome() -> PodcastHomeAnswer {
@@ -61,6 +99,7 @@ extension LaydioEngine {
         guard let audio = URL(string: url) else { throw MusicError.notFound }
         var ref = PodcastEpisodeRef(audio: audio, title: a.name ?? "", showTitle: a.query ?? "", feed: a.mode.flatMap(URL.init(string:)) ?? audio)
         ref.artwork = a.image.flatMap(URL.init(string:))
+        ref.chaptersURL = a.chapters.flatMap(URL.init(string:))
         return ref
     }
 }

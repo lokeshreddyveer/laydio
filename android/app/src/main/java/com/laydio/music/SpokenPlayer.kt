@@ -2,6 +2,9 @@ package com.laydio.music
 
 import android.content.Intent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -39,8 +42,13 @@ fun SpokenNowPlaying(item: Entry, close: () -> Unit) {
     var speedMenu by remember { mutableStateOf(false) }
     var sleepMenu by remember { mutableStateOf(false) }
     var notes by remember { mutableStateOf(false) }
+    var chapterList by remember { mutableStateOf(false) }
+    var upNext by remember { mutableStateOf(false) }
+    var played by remember(item.key) { mutableStateOf(false) }
     val context = LocalContext.current
     val soft = Color.White.copy(alpha = 0.85f)
+    if (chapterList) ChaptersDialog { chapterList = false }
+    if (upNext) UpNextDialog { upNext = false }
     Box(Modifier.fillMaxSize().background(Color(0xFF050506))) {
         item.artwork?.let { AsyncImage(it, null, Modifier.fillMaxSize().blur(80.dp).alpha(0.3f), contentScale = ContentScale.Crop) }
         Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 24.dp)) {
@@ -53,6 +61,10 @@ fun SpokenNowPlaying(item: Entry, close: () -> Unit) {
                 Box {
                     IconButton({ menu = true }) { Icon(Icons.Default.MoreHoriz, "More", tint = soft) }
                     DropdownMenu(menu, { menu = false }, containerColor = Forge.elevated) {
+                        if (episode) DropdownMenuItem({ Text(if (played) "Mark as Unplayed" else "Mark as Played") }, {
+                            menu = false
+                            Playback.episodeInfo?.let { played = !played; Engine.podcast("mark", it.put("flag", played)) }
+                        })
                         if (episode) DropdownMenuItem({ Text("Play from Beginning") }, { Playback.seek(0); menu = false })
                         DropdownMenuItem({ Text(if (episode) "Share Episode" else "Share Station") }, {
                             menu = false
@@ -99,10 +111,53 @@ fun SpokenNowPlaying(item: Entry, close: () -> Unit) {
                         listOf(5, 10, 15, 30, 45, 60).forEach { m -> DropdownMenuItem({ Text("$m minutes") }, { Playback.setSleep(m); sleepMenu = false }) }
                     }
                 }
+                if (episode && Playback.chapters.isNotEmpty()) IconButton({ chapterList = true }) { Icon(Icons.Default.List, "Chapters", tint = soft) }
+                if (episode) IconButton({ upNext = true }) { Icon(Icons.Default.QueueMusic, "Up Next", tint = soft) }
                 if (episode) IconButton({ notes = !notes }) { Icon(Icons.Default.Notes, "Episode Notes", tint = if (notes) Forge.accent else soft) }
             }
         }
     }
+}
+
+@Composable
+private fun ChaptersDialog(close: () -> Unit) {
+    val current = Playback.chapters.lastOrNull { it.first <= Playback.position + 500 }
+    AlertDialog(close, confirmButton = { TextButton(close) { Text("Done") } }, title = { Text("Chapters") }, containerColor = Forge.elevated, text = {
+        LazyColumn {
+            items(Playback.chapters) { c ->
+                Row(Modifier.fillMaxWidth().clickable { Playback.seek(c.first); close() }.padding(vertical = 12.dp)) {
+                    Text(c.second, Modifier.weight(1f).padding(end = 12.dp), color = if (c == current) Forge.accent else Forge.text)
+                    Text("%d:%02d".format(c.first / 60_000, c.first / 1000 % 60), color = Forge.secondary)
+                }
+            }
+        }
+    })
+}
+
+/** The episodes waiting to be played; tap one to play it now. */
+@Composable
+private fun UpNextDialog(close: () -> Unit) {
+    var queue by remember { mutableStateOf<List<org.json.JSONObject>?>(null) }
+    fun change(what: Int, url: String? = null) = Engine.podcast("queue", org.json.JSONObject().put("to", what).put("id", url)) { json ->
+        queue = json?.let { org.json.JSONArray(it) }?.let { a -> (0 until a.length()).map { a.getJSONObject(it) } } ?: emptyList()
+    }
+    LaunchedEffect(Unit) { change(0) }
+    AlertDialog(close, confirmButton = { TextButton(close) { Text("Done") } },
+        dismissButton = { if (!queue.isNullOrEmpty()) TextButton({ change(4) }) { Text("Clear") } }, title = { Text("Up Next") }, containerColor = Forge.elevated, text = {
+            val list = queue ?: return@AlertDialog
+            if (list.isEmpty()) Text("Up Next is empty. Add episodes from a show's menu.", color = Forge.secondary)
+            else LazyColumn {
+                items(list) { e ->
+                    Row(Modifier.fillMaxWidth().clickable { change(3, e.getString("url")); Playback.playEpisode(e); close() }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(e.getString("title"), maxLines = 2, overflow = TextOverflow.Ellipsis, color = Forge.text)
+                            Text(e.getString("show"), maxLines = 1, fontSize = 13.sp, color = Forge.secondary)
+                        }
+                        IconButton({ change(3, e.getString("url")) }) { Icon(Icons.Default.RemoveCircleOutline, "Remove", tint = Forge.secondary) }
+                    }
+                }
+            }
+        })
 }
 
 @Composable

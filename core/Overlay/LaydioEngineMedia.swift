@@ -7,6 +7,7 @@ extension LaydioEngine {
         var artwork: String?
         var published: Int64?
         var seconds: Int?
+        var chapters: String?
     }
     struct ShowAnswer: Encodable, Sendable {
         var title: String, author: String, summary: String
@@ -39,7 +40,7 @@ extension LaydioEngine {
                               episodes: feed.episodes.prefix(100).map {
                                   EpisodeAnswer(id: $0.id, title: $0.title, summary: $0.displaySummary, audio: $0.audioURL.absoluteString,
                                                 artwork: ($0.artwork ?? feed.artwork)?.absoluteString,
-                                                published: $0.published.map { Int64($0.timeIntervalSince1970 * 1000) }, seconds: $0.duration.map(Int.init))
+                                                published: $0.published.map { Int64($0.timeIntervalSince1970 * 1000) }, seconds: $0.duration.map(Int.init), chapters: $0.chaptersURL?.absoluteString)
                               })
         case "explore.chart":
             // A source's own ranked list for a place: Apple's charts unless another source is named. The same fetchers the iPhone's Explore uses.
