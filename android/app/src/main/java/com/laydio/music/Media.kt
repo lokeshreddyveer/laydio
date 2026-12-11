@@ -125,6 +125,27 @@ fun RadioScreen() {
     }
 }
 
+private class Unfinished(val url: String, val title: String, val show: String, val feed: String, val artwork: String?, val secondsLeft: Int)
+
+/** The shows the person follows and the episodes they began and did not finish. */
+private object PodcastHome {
+    var following by mutableStateOf(emptyList<Show>())
+    var unfinished by mutableStateOf(emptyList<Unfinished>())
+
+    fun load() = Engine.podcast("home", org.json.JSONObject(), ::read)
+
+    fun follow(feed: String, on: Boolean, done: (Boolean) -> Unit) = Engine.podcast("follow", org.json.JSONObject().put("id", feed).put("flag", on)) { read(it); done(it != null) }
+
+    private fun read(json: String?) {
+        val o = json?.let { org.json.JSONObject(it) } ?: return
+        fun org.json.JSONObject.text(key: String) = optString(key).ifEmpty { null }
+        val shows = o.getJSONArray("following")
+        following = (0 until shows.length()).map { shows.getJSONObject(it).let { s -> Show(s.getString("id"), s.getString("title"), s.optString("author"), s.text("artwork")) } }
+        val began = o.getJSONArray("unfinished")
+        unfinished = (0 until began.length()).map { began.getJSONObject(it).let { e -> Unfinished(e.getString("url"), e.getString("title"), e.optString("show"), e.optString("feed"), e.text("artwork"), e.optInt("secondsLeft")) } }
+    }
+}
+
 @Composable
 fun PodcastsScreen() {
     var genre by remember { mutableIntStateOf(0) }
@@ -134,18 +155,45 @@ fun PodcastsScreen() {
         shows = null; failed = false
         Engine.topShows(genres[genre].first) { shows = it.orEmpty(); failed = it == null }
     }
-    Column {
-        Chips(genres.map { it.second }, genre) { genre = it }
-        val list = shows ?: return@Column LinearProgressIndicator(Modifier.fillMaxWidth())
-        if (list.isEmpty()) Text(if (failed) "The podcast directory could not be reached." else "No shows found.", Modifier.padding(24.dp), color = Forge.secondary)
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 170.dp)) {
-            items(list) { s ->
-                Row(Modifier.fillMaxWidth().clickable { Model.openShow(s) }.padding(start = 20.dp, end = 12.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Artwork(s.artwork, 64.dp)
-                    Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
-                        Text(s.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = Forge.rowTitle, color = Forge.text)
-                        Text(s.author, maxLines = 1, overflow = TextOverflow.Ellipsis, style = Forge.rowSub, color = Forge.secondary)
+    LaunchedEffect(Playback.playing) { PodcastHome.load() }
+    val list = shows
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 170.dp)) {
+        if (PodcastHome.unfinished.isNotEmpty()) {
+            item { Text("Continue listening", Modifier.padding(20.dp, 8.dp), style = Forge.sectionTitle, color = Forge.text) }
+            item {
+                LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    items(PodcastHome.unfinished) { e ->
+                        Column(Modifier.width(150.dp).clickable { Playback.playAddress(e.title, e.show, e.artwork, e.url, e.show, "episode", "", e.feed) }) {
+                            Artwork(e.artwork, 150.dp)
+                            Text(e.title, Modifier.padding(top = 8.dp), maxLines = 2, overflow = TextOverflow.Ellipsis, style = Forge.rowTitle, color = Forge.text)
+                            Text(if (e.secondsLeft > 0) "${(e.secondsLeft + 59) / 60} min left" else e.show, maxLines = 1, style = Forge.rowSub, color = Forge.secondary)
+                        }
                     }
+                }
+            }
+        }
+        if (PodcastHome.following.isNotEmpty()) {
+            item { Text("Your shows", Modifier.padding(20.dp, 20.dp, 20.dp, 8.dp), style = Forge.sectionTitle, color = Forge.text) }
+            item {
+                LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    items(PodcastHome.following) { s ->
+                        Column(Modifier.width(120.dp).clickable { Model.openShow(s) }) {
+                            Artwork(s.artwork, 120.dp)
+                            Text(s.title, Modifier.padding(top = 8.dp), maxLines = 2, overflow = TextOverflow.Ellipsis, style = Forge.rowTitle, color = Forge.text)
+                        }
+                    }
+                }
+            }
+        }
+        item { Chips(genres.map { it.second }, genre) { genre = it } }
+        if (list == null) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+        else if (list.isEmpty()) item { Text(if (failed) "The podcast directory could not be reached." else "No shows found.", Modifier.padding(24.dp), color = Forge.secondary) }
+        items(list.orEmpty()) { s ->
+            Row(Modifier.fillMaxWidth().clickable { Model.openShow(s) }.padding(start = 20.dp, end = 12.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Artwork(s.artwork, 64.dp)
+                Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+                    Text(s.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = Forge.rowTitle, color = Forge.text)
+                    Text(s.author, maxLines = 1, overflow = TextOverflow.Ellipsis, style = Forge.rowSub, color = Forge.secondary)
                 }
             }
         }
@@ -171,6 +219,13 @@ fun ShowScreen(state: ShowState) {
                 Artwork(page.artwork ?: state.show.artwork, 200.dp)
                 Text(page.title, Modifier.padding(top = 14.dp), style = Forge.sectionTitle, color = Forge.text)
                 Text(page.author, color = Forge.secondary)
+                val followed = PodcastHome.following.any { it.id == state.show.id }
+                var busy by remember { mutableStateOf(false) }
+                LaunchedEffect(Unit) { PodcastHome.load() }
+                Button({ busy = true; PodcastHome.follow(state.show.id, !followed) { busy = false } }, Modifier.padding(top = 10.dp), enabled = !busy,
+                    colors = ButtonDefaults.buttonColors(containerColor = if (followed) Forge.elevated else Forge.accent, contentColor = if (followed) Forge.text else androidx.compose.ui.graphics.Color.Black)) {
+                    Text(if (followed) "Following" else "Follow", fontWeight = FontWeight.Bold)
+                }
                 if (page.summary.isNotBlank()) Text(page.summary, Modifier.padding(top = 10.dp), maxLines = 4, overflow = TextOverflow.Ellipsis, color = Forge.secondary, style = Forge.rowSub)
             }
         }

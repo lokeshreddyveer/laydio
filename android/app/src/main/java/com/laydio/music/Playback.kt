@@ -204,7 +204,7 @@ object Playback {
         val item = MediaItem.Builder().setMediaId(url).setUri(secure).setMediaMetadata(metadata).build()
         p.setPlaybackSpeed(if (kind == "episode") speed else 1f)
         if (kind != "episode") { p.setMediaItem(item); p.prepare(); p.play(); return }
-        val info = JSONObject().put("id", url).put("name", title).put("query", subtitle).put("mode", feed)
+        val info = JSONObject().put("id", url).put("name", title).put("query", subtitle).put("mode", feed).put("image", artwork)
         val mine = request
         Engine.podcast("place", info) { json ->
             if (mine != request) return@podcast

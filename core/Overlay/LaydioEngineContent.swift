@@ -14,6 +14,7 @@ extension LaydioEngine {
         var bands: [Double]?
         var password: String?
         var taste: MusicTastePrefs?
+        var image: String?
     }
 
     struct LibraryAnswer: Encodable, Sendable {
@@ -68,7 +69,7 @@ extension LaydioEngine {
         case _ where method.hasPrefix("lastfm."): return try await lastFMCall(method, a)
         case _ where method.hasPrefix("listenbrainz."): return try await scrobbleCall(method, a)
         case _ where method.hasPrefix("settings."): return try await settingsCall(method, a)
-        case "podcast.place", "podcast.places", "podcast.progress": return try podcastPlaceCall(method, a)
+        case "podcast.place", "podcast.places", "podcast.progress", "podcast.home", "podcast.follow": return try await podcastPlaceCall(method, a)
         case _ where method.hasPrefix("radio.") || method.hasPrefix("podcast.") || method.hasPrefix("explore."): return try await mediaCall(method, a)
         default: throw MusicError.unsupported(method)
         }
