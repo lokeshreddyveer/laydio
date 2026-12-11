@@ -12,6 +12,8 @@ extension LaydioEngine {
         var roles: [PersonRole]
         var role: String
         var shelves: [PersonShelf]
+        /// The service's artist for this person, when they can be followed.
+        var artist: MusicArtist? = nil
     }
 
     private static var personPass: MusicPersonCompleteness?
@@ -77,19 +79,20 @@ extension LaydioEngine {
         var image = wiki?.portraitFile.flatMap { MusicPortraitRef.resolve(imageRef: "commons:" + $0)?.url.absoluteString } ?? header.portrait?.url.absoluteString
         // A music source's picture is only trusted for a musician nobody else could identify: for an actor, a director or anyone Wikidata
         // knows, an artist of the same name is usually somebody else.
-        if image == nil, outside, wiki == nil, view != .actor, view != .director { image = await providerPortrait(header.names.display) }
+        // Follow belongs to a musical artist of a service, not to a screen or crew credit.
+        let artist = outside && view != .actor && view != .director ? await providerArtist(header.names.display) : nil
+        if image == nil, wiki == nil { image = artist?.thumbnails.best(minSide: 300) }
         return PersonAnswer(id: id.rawValue, name: header.names.display, otherName: header.names.otherScript,
                             about: wiki?.extract ?? header.bio?.text ?? wiki?.description ?? header.disambiguator, image: image,
                             roles: summary.views.map { PersonRole(id: $0.view.rawValue, title: Self.spaced($0.label.rawValue)) },
-                            role: view?.rawValue ?? "", shelves: shelves)
+                            role: view?.rawValue ?? "", shelves: shelves, artist: artist)
     }
 
-    /// The picture a music source has for an artist of this name, when Wikidata names none.
-    private func providerPortrait(_ name: String) async -> String? {
+    /// The artist a music source has under this name.
+    private func providerArtist(_ name: String) async -> MusicArtist? {
         for provider in registry.metadata {
-            guard let hits = try? await provider.searchArtists(name, page: nil).items, let artist = MusicPersonCatalogue.pickArtist(hits, name: name),
-                  let url = artist.thumbnails.best(minSide: 300) else { continue }
-            return url
+            guard let hits = try? await provider.searchArtists(name, page: nil).items, let artist = MusicPersonCatalogue.pickArtist(hits, name: name) else { continue }
+            return artist
         }
         return nil
     }

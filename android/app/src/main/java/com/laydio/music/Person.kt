@@ -22,7 +22,7 @@ import androidx.compose.ui.unit.dp
 
 class PersonEntry(val id: String, val name: String, val kind: String, val detail: String, val image: String?)
 class PersonShelf(val title: String, val total: Int, val entries: List<PersonEntry>)
-class Person(val id: String, val name: String, val otherName: String?, val about: String?, val image: String?, val roles: List<Pair<String, String>>, val role: String, val shelves: List<PersonShelf>)
+class Person(val id: String, val name: String, val otherName: String?, val about: String?, val image: String?, val roles: List<Pair<String, String>>, val role: String, val shelves: List<PersonShelf>, val artist: Entry? = null)
 
 private val songKinds = setOf("recording", "track", "work")
 private val peopleKinds = setOf("person", "group")
@@ -100,6 +100,13 @@ fun PersonScreen(start: Visit, close: () -> Unit, searchFor: (String) -> Unit) {
                     Text(person?.name ?: who, Modifier.padding(top = 12.dp), style = Forge.sectionTitle, color = Forge.text, textAlign = TextAlign.Center)
                     person?.otherName?.let { Text(it, color = Forge.secondary) }
                     person?.about?.let { Text(it, Modifier.padding(top = 8.dp), color = Forge.secondary, style = Forge.rowSub, textAlign = TextAlign.Center, maxLines = 5, overflow = TextOverflow.Ellipsis) }
+                    person?.artist?.let { artist ->
+                        val following = Model.library.artists.any { it.key == artist.key }
+                        Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Button({ close(); Model.open(artist) }, colors = ButtonDefaults.buttonColors(containerColor = Forge.accent, contentColor = androidx.compose.ui.graphics.Color.Black)) { Text("Songs and albums") }
+                            OutlinedButton({ Model.keep(artist) }) { Text(if (following) "Following" else "Follow", color = Forge.text) }
+                        }
+                    }
                 }
             }
             person?.takeIf { it.roles.size > 1 }?.let { p ->

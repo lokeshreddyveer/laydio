@@ -200,7 +200,8 @@ object Engine {
                         PersonEntry(e.getString("id"), e.getString("name"), e.getString("kind"), e.getString("detail"), text(e, "image"))
                     })
                 }
-                Person(o.getString("id"), o.getString("name"), text(o, "otherName"), text(o, "about"), text(o, "image"), roles, o.getString("role"), shelves)
+                Person(o.getString("id"), o.getString("name"), text(o, "otherName"), text(o, "about"), text(o, "image"), roles, o.getString("role"), shelves,
+                    o.optJSONObject("artist")?.let { a -> entry("artist", a) })
             })
         }
 
