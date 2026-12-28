@@ -18,7 +18,7 @@ import Foundation
     @Test func theStudioNameIsShownButTheLicenceKeepsItsHolder() throws {
         #expect(LaydioAppInfo.developer == "Reddy Apps" && LaydioAppInfo.copyright == "© 2026 Reddy Apps")
         let licence = try String(contentsOf: repoRoot.appendingPathComponent("LICENSE"), encoding: .utf8)
-        #expect(licence.contains("Copyright (c) 2026 Lokesh Reddy Veerabhadra"))
+        #expect(licence.contains("Copyright (c) 2026 Lokesh Reddy"))
     }
 
     @Test func aMailDraftCarriesTheSubjectAndBodyEncoded() throws {

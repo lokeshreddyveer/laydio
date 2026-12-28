@@ -2,7 +2,7 @@
 
 Last updated: 25 December 2026
 
-Laydio's own code and artwork are © 2026 Lokesh Reddy Veerabhadra, all rights reserved (see [LICENSE](../LICENSE)). It includes software from other authors, each under its own licence. The complete list, with versions, copyright holders and the full licence texts, is in [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md). The same file is packaged with the app as `THIRD_PARTY_NOTICES.txt`.
+Laydio's own code and artwork are © 2026 Reddy Apps, all rights reserved (see [LICENSE](../LICENSE)). It includes software from other authors, each under its own licence. The complete list, with versions, copyright holders and the full licence texts, is in [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md). The same file is packaged with the app as `THIRD_PARTY_NOTICES.txt`.
 
 | Software | Use | Licence |
 |---|---|---|

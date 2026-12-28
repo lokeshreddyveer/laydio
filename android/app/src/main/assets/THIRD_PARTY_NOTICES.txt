@@ -1,6 +1,6 @@
 # Third-party notices
 
-Laydio's own source code, artwork and text are proprietary and © 2026 Lokesh Reddy Veerabhadra (see `LICENSE`). Laydio also contains, links or is distributed together with the software and data listed below. Each item stays under the copyright and licence of its own authors. Nothing in `LICENSE` relicenses it, and nothing here grants a licence over Laydio's own code.
+Laydio's own source code, artwork and text are proprietary and © 2026 Reddy Apps (see `LICENSE`). Laydio also contains, links or is distributed together with the software and data listed below. Each item stays under the copyright and licence of its own authors. Nothing in `LICENSE` relicenses it, and nothing here grants a licence over Laydio's own code.
 
 How to read this file:
 

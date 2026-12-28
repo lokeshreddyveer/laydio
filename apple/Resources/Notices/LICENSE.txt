@@ -1,9 +1,9 @@
 Laydio Music Beta
-Copyright (c) 2026 Lokesh Reddy Veerabhadra. All rights reserved.
+Copyright (c) 2026 Lokesh Reddy. All rights reserved.
 
 This is proprietary software. The source code, the artwork, the app icon, the
 written text and the other original material in this repository (together, "Laydio")
-are the property of Lokesh Reddy Veerabhadra, who owns the copyright in them.
+are the property of Lokesh Reddy, who owns the copyright in them.
 
 1. What is permitted
    You may read the source code in this repository to understand how Laydio
