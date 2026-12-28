@@ -4,7 +4,7 @@ Laydio's own source code, artwork and text are proprietary and © 2026 Reddy App
 
 How to read this file:
 
-- **Where** says which release builds carry the component: **Mac** (downloadable app and DMG), **iOS** (iPhone, iPad, and the Watch and Widgets targets that share the iOS sources), **Android**, **Windows**.
+- **Where** says which release builds carry the component: **Mac** (downloadable app and DMG), **iOS** (iPhone, iPad, and the Watch and Widgets targets that share the iOS sources), **Android**.
 - Every licence below was read from the component's own files or from the exact version that is pinned or shipped, not from a package's usual licence. Where a licence could only be taken from the publisher's repository, the entry says so.
 - The licence texts are in Part 3. Where a component's own file is the authority, it is reproduced there word for word.
 
@@ -18,9 +18,9 @@ How to read this file:
 | FFmpeg audio resampler (`resample2.c`, `avcodec.h`), compiled into Chromaprint | as vendored with Chromaprint 1.6.2 | Mac, iOS | © 2004 Michael Niedermayer; © 2001 Fabrice Bellard; the FFmpeg authors | **LGPL 2.1 or later** |
 | Sparkle (software updates) | 2.10.0 (`Package.resolved`) | Mac only | © 2006-2013 Andy Matuschak and the other holders named in Part 3 | MIT, with bundled bsdiff (BSD-2-Clause), sais-lite (MIT), ed25519 (zlib-style), base64 (BSD-style); full list in Part 3 |
 | Spleeter two-stem vocal-removal model, converted to Core ML | release v1.4.0 weights | Mac, iOS (inside the app) | © 2019-present Deezer SA | MIT |
-| SQLite amalgamation | 3.55.0 (`core/ThirdParty/SQLite3`) | Android, Windows | The SQLite authors | Public domain (the author's blessing, quoted below) |
-| swift-crypto (includes BoringSSL as `CCryptoBoringSSL`) | 3.15.1 | Android, Windows (the Apple builds use CryptoKit from the OS) | © The SwiftCrypto Project authors; BoringSSL: © The BoringSSL Authors, © The OpenSSL Project Authors, and the others named in 1.3 | Apache-2.0 |
-| swift-asn1 | 1.7.6 | Android, Windows | © 2019-2020 Apple Inc. and the SwiftASN1 project authors | Apache-2.0 |
+| SQLite amalgamation | 3.55.0 (`core/ThirdParty/SQLite3`) | Android | The SQLite authors | Public domain (the author's blessing, quoted below) |
+| swift-crypto (includes BoringSSL as `CCryptoBoringSSL`) | 3.15.1 | Android (the Apple builds use CryptoKit from the OS) | © The SwiftCrypto Project authors; BoringSSL: © The BoringSSL Authors, © The OpenSSL Project Authors, and the others named in 1.3 | Apache-2.0 |
+| swift-asn1 | 1.7.6 | Android | © 2019-2020 Apple Inc. and the SwiftASN1 project authors | Apache-2.0 |
 | Swift runtime and standard libraries (`libswiftCore`, `libswift_Concurrency`, `libswift_StringProcessing`, `libswift_RegexParser`, `libswiftObservation`, `libswiftSynchronization`, `libswiftDispatch`, `libswiftAndroid`, `libBlocksRuntime`, `libdispatch`, …), Swift SDK for Android 6.4.3 | 6.4.3 | Android | © Apple Inc. and the Swift project authors | Apache-2.0 with the Runtime Library Exception |
 | swift-corelibs-foundation / swift-foundation (`libFoundation*.so`), with the libraries linked into them (below) | from the Swift 6.4.3 SDK | Android | © Apple Inc. and the Swift project authors | Apache-2.0 with the Runtime Library Exception |
 | ICU 76 (`lib_FoundationICU.so`, data `icudt76l`) | 76 | Android | © 1991-2026 Unicode, Inc., and the other holders named in Part 3 | Unicode License v3 (with the ICU component licences in Part 3) |
@@ -37,16 +37,13 @@ How to read this file:
 | OkHttp | 4.12.0 | Android | © Square, Inc. and contributors | Apache-2.0 |
 | Okio | 3.6.0 / 3.9.0 | Android | © Square, Inc. and contributors | Apache-2.0 |
 | Guava (`guava`, `failureaccess`, `listenablefuture`) | 33.3.1-android / 1.0.2 / 1.0 | Android | © The Guava Authors | Apache-2.0 |
-| Microsoft Windows App SDK (WinUI and the other binplaced runtime files) | 2.7.0 | Windows | © Microsoft Corporation | Microsoft Software License Terms for the Windows App SDK (not an open-source licence). Notices: the package's `NOTICE.txt`. |
-| .NET runtime (self-contained deployment) | 10.0.15 | Windows | © .NET Foundation and contributors | MIT, with the package's `THIRD-PARTY-NOTICES.TXT` |
 | Gradle wrapper (`gradle-wrapper.jar`) | per `android/gradle/wrapper` | Build tool only, not shipped | © Gradle Inc. | Apache-2.0 |
 
 How the entries above were established:
 
 - Mac and iOS: `apple/Package.swift` and `apple/Package.resolved` (one pinned package, Sparkle, macOS only); `apple/Sources/CChromaprint` (files, headers and `LICENSE.md` read); `apple/Resources/Notices`; `apple/Resources/Models` and `apple/Scripts/fetch-karaoke-model.sh`. The Mac release app in `apple/dist/Laydio.app` was inspected.
 - Android: `android/app/build.gradle.kts`; the resolved runtime classpath from `./gradlew :app:dependencies --configuration debugRuntimeClasspath`; the licence field of the Maven POM of every resolved artifact that is in the local Gradle cache (50 of the 53 POMs found name the Apache License 2.0; the other three are Guava's helper artifacts, whose POMs carry no licence field and which are published by Google together with Guava under Apache-2.0); the native libraries in `android/app/src/main/jniLibs/arm64-v8a`, whose `NEEDED` entries and embedded strings were read to find what is linked statically (BoringSSL, curl, libxml2, ICU 76).
-- LaydioCore (Android and Windows): `core/Package.swift`, `core/Package.resolved`, `core/ThirdParty/SQLite3`.
-- Windows: `windows/Laydio.Windows/Laydio.Windows.csproj` and the licence and notice files of the pinned NuGet packages in the local NuGet cache. No Windows build was run for this review.
+- LaydioCore (Android): `core/Package.swift`, `core/Package.resolved`, `core/ThirdParty/SQLite3`.
 
 ### 1.2 What does not ship
 
@@ -121,7 +118,7 @@ The FFmpeg parts compiled into Chromaprint (`avresample/resample2.c`, `avresampl
 
 These two files are licensed under the GNU Lesser General Public License, version 2.1 or later (Part 3.2). The complete corresponding source of this component is the directory `apple/Sources/CChromaprint` of this repository, and the upstream source is at the address above.
 
-**Notice under the GNU LGPL 2.1, section 6.** Laydio for Mac, iPhone and iPad uses the Chromaprint library, which contains the FFmpeg code named above. The library and its use in Laydio are covered by the GNU Lesser General Public License, version 2.1 (Part 3.2), a copy of which comes with every copy of Laydio. Laydio is linked statically with the library on these platforms. It is not part of the Android or Windows apps.
+**Notice under the GNU LGPL 2.1, section 6.** Laydio for Mac, iPhone and iPad uses the Chromaprint library, which contains the FFmpeg code named above. The library and its use in Laydio are covered by the GNU Lesser General Public License, version 2.1 (Part 3.2), a copy of which comes with every copy of Laydio. Laydio is linked statically with the library on these platforms. It is not part of the Android app.
 
 **Written offer (LGPL 2.1, section 6c).** For at least three years after you received a copy of Laydio for Mac, iPhone or iPad, you may ask the copyright holder for the following, for no more than the cost of delivery:
 
@@ -1566,12 +1563,3 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
-
-### 3.11 Windows packages
-
-The Windows build carries software whose licence text is delivered inside the NuGet packages, and these files must be shipped with the Windows release unchanged:
-
-- `microsoft.windowsappsdk/2.7.0/license.txt` and `NOTICE.txt`, and the same two files of each included WindowsAppSDK package (Runtime, WinUI, Base, Foundation, AI, ML and the others restored with it);
-- `microsoft.netcore.app.runtime.win-x64/10.0.15/LICENSE.TXT` and `THIRD-PARTY-NOTICES.TXT` (the .NET runtime, MIT, and the notices of the components inside it).
-
-The Windows App SDK terms allow the files that the package binplaces next to the application to be redistributed, on conditions that include requiring end users to agree to terms that protect Microsoft at least as much as that agreement, and indemnifying Microsoft for claims about the application's distribution or use (section 3.b of those terms). The terms are not repeated here because they are Microsoft's own document.

@@ -9,10 +9,9 @@ Laydio's own code and artwork are © 2026 Reddy Apps, all rights reserved (see [
 | Chromaprint 1.6.2 (acoustid.org/chromaprint) | Audio fingerprint for recognising files (Mac, iPhone, iPad) | MIT, with parts of FFmpeg under LGPL 2.1, so LGPL 2.1 as a whole. Source: github.com/acoustid/chromaprint. Vendored in `apple/Sources/CChromaprint` with its `LICENSE.md`. |
 | Sparkle 2.10.0 | Updates for the downloadable Mac app | MIT, with bsdiff, sais-lite and other parts under their own permissive licences. |
 | Spleeter two-stem model (Deezer) | Karaoke vocal removal, on device | MIT, © 2019-present Deezer SA. Converted to Core ML without retraining. |
-| SQLite, swift-crypto (BoringSSL), swift-asn1 | The shared engine on Android and Windows | Public domain; Apache-2.0. |
+| SQLite, swift-crypto (BoringSSL), swift-asn1 | The shared engine on Android | Public domain; Apache-2.0. |
 | Swift runtime and Foundation, ICU, libcurl, libxml2, BoringSSL, libc++ | Inside the Android app | Apache-2.0 with the Runtime Library Exception; Unicode v3; curl; MIT; Apache-2.0; Apache-2.0 with LLVM Exceptions. |
 | AndroidX and Jetpack Compose, Media3, Kotlin, Coil, OkHttp, Okio, Guava | The Android app | Apache-2.0. |
-| Windows App SDK, .NET runtime | The Windows app | Microsoft Software License Terms; MIT. |
 
 Names and logos of services mentioned in the app and these pages belong to their owners and are used only to say what Laydio works with.
 
