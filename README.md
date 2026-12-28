@@ -26,7 +26,7 @@
 | Platform | What to get | Notes |
 |---|---|---|
 | **iPhone and iPad** | [Join the TestFlight beta](https://testflight.apple.com/join/PAbTh5EQ) | iOS 18 or later. The Watch app comes with it. |
-| **Mac** | [`LaydioMusicBeta-0.1.45-Mac.dmg`](../../releases/download/2026.12.06/LaydioMusicBeta-0.1.45-Mac.dmg) (or the [zip](../../releases/download/2026.12.06/LaydioMusicBeta-0.1.45-Mac.zip)) | macOS 14 or later, version 0.1.45. Signed and notarized by Apple. |
+| **Mac** | [`LaydioMusicBeta-0.1.62-Mac.dmg`](../../releases/download/2026.12.28/LaydioMusicBeta-0.1.62-Mac.dmg) (or the [zip](../../releases/download/2026.12.28/LaydioMusicBeta-0.1.62-Mac.zip)) | macOS 14 or later, version 0.1.62. Signed and notarized by Apple. Updates itself. |
 
 Every download is on the [Releases](../../releases) page with its SHA-256 checksum (`shasum -a 256 <file>`).
 

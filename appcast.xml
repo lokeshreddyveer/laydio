@@ -3,6 +3,16 @@
   <channel>
     <title>Laydio Music Beta</title>
     <item>
+      <title>Laydio Music Beta 0.1.62 (Apple silicon)</title>
+      <pubDate>Mon, 28 Dec 2026 11:44:09 -0000</pubDate>
+      <sparkle:version>62</sparkle:version>
+      <sparkle:shortVersionString>0.1.62</sparkle:shortVersionString>
+      <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <description><![CDATA[<h3>28 December 2026</h3><ul><li><b>New green app icon.</b> The same five-bar mark, now green.</li><li><b>Listen Now</b> shows artists, songs and albums next to the ones you play, from sources that know related artists.</li><li><b>Renaming files</b> from Library health keeps your likes, marks, chosen matches and lyrics, even if the app quits halfway.</li><li><b>Your own Subsonic or Navidrome servers:</b> covers are saved without the server login and signed only when they are fetched; older saved covers lose the login on the first launch.</li><li><b>Pairing</b> with your other devices uses a stronger code exchange.</li><li><b>Lyrics</b> follow your text size on iPhone and iPad, and the Mac mini player can be used from the keyboard and with VoiceOver.</li><li><b>Delete everything</b> now also clears the saved queue and song marks.</li><li><b>iCloud sync</b> is on by default and can be switched off in Settings. It uses your own private iCloud account.</li><li><b>iPhone and iPad:</b> other apps' audio comes back when your queue ends, and playback carries on after the system restarts its audio services.</li></ul><h4>Mac</h4><ul><li>Version 0.1.62, signed and notarized by Apple.</li><li>Open-source and third-party licences: [Open-Source Licences](https://github.com/lokeshreddyveer/laydio/blob/main/legal/licenses.md).</li></ul><h4>iPhone and iPad</h4><ul><li>No file here: [join the TestFlight beta](https://testflight.apple.com/join/PAbTh5EQ).</li></ul>]]></description>
+      <enclosure url="https://github.com/lokeshreddyveer/laydio/releases/download/2026.12.28/LaydioMusicBeta-0.1.62-Mac.zip" type="application/octet-stream" sparkle:edSignature="7YKoSaEqvGLIShKTLuzT8ixFzKWhNs+akRnPfDmJR9Pm2ntweWP+LgLLdemb2qIuaGKbnAeK2qVpbZEEw0QNAw==" length="57531472"/>
+    </item>
+    <item>
       <title>Laydio Music Beta 0.1.45 (Apple silicon)</title>
       <pubDate>Mon, 07 Dec 2026 03:11:12 -0000</pubDate>
       <sparkle:version>45</sparkle:version>
