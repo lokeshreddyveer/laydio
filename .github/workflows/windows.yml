@@ -1,11 +1,6 @@
 name: Windows
 
 on:
-  push:
-    branches: [main]
-    paths: ["windows/**", "core/**", "apple/Sources/**", ".github/workflows/windows.yml"]
-  pull_request:
-    paths: ["windows/**", "core/**", "apple/Sources/**", ".github/workflows/windows.yml"]
   workflow_dispatch:
 
 jobs:

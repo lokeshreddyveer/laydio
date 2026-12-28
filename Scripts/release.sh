@@ -5,7 +5,7 @@
 #   MAC=<version> Scripts/release.sh <tag> <notes file>
 #   e.g.  MAC=0.1.45 Scripts/release.sh 2026.12.06 docs/releases/2026.12.06.md
 #
-# Build the files first (docs/RELEASING.md): apple/Scripts/make-app.sh release, notarize and staple, then Scripts/make-mac-packages.sh.
+# Build the files first: apple/Scripts/make-app.sh release, notarize and staple, then Scripts/make-mac-packages.sh.
 #
 # The order is the safety:
 #   1. VERIFY every file (Scripts/verify-release-artifacts.sh): signing, notarization, versions, the committed and pushed code, secrets, attribution, dependencies, notes, tag.
@@ -22,7 +22,8 @@ GH="${GH:-gh}"; REPO="${RELEASES_REPO:-lokeshreddyveer/laydio}"
 ZIP="apple/dist/LaydioMusicBeta-$MAC-Mac.zip"; DMG="apple/dist/LaydioMusicBeta-$MAC-Mac.dmg"; APP="apple/dist/Laydio.app"
 export MAC TAG NOTES ZIP DMG
 
-# 1. Verify. Read-only; a failure here has changed nothing anywhere.
+# 1. Verify. Read-only; a failure here has changed nothing anywhere. The sizes are held to Scripts/size-budgets.txt first.
+Scripts/check-size-budgets.sh "$APP" "$DMG" "$ZIP" "" || { echo "✘ A size or symbol check failed. Nothing was uploaded or published."; exit 1; }
 Scripts/verify-release-artifacts.sh || { echo "✘ Verification failed. Nothing was uploaded or published."; exit 1; }
 FILES=("$DMG" "$ZIP")
 for f in "${FILES[@]}"; do shasum -a 256 "$f" | awk -v n="$(basename "$f")" '{print $1"  "n}' > "$f.sha256"; done

@@ -1,6 +1,6 @@
 # Terms of Use
 
-Last updated: 6 December 2026
+Last updated: 28 December 2026
 
 By using Laydio Music Beta you agree to these terms.
 
@@ -10,7 +10,7 @@ Laydio is a music and podcast player. It includes no music, no podcasts and no s
 
 ## Beta
 
-This is a test version. Features can change or stop working, data can be lost, and some sources may stop answering without notice. Do not rely on it as the only copy of anything.
+This is a beta version. Features can change or stop working, data can be lost, and some sources may stop answering without notice. Do not rely on it as the only copy of anything.
 
 ## Your responsibilities
 
@@ -28,4 +28,4 @@ Laydio is provided as it is, without warranty of any kind. To the extent the law
 
 ## Contact
 
-contact@lokeshreddy.dev
+contact@reddyapps.app

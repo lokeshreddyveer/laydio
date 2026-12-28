@@ -1,15 +1,13 @@
 # Building
 
 ## Folders
-- `apple/`: Swift package for the Mac app and all shared code (`Sources/Laydio`), tests (`Tests/LaydioTests`), packaging scripts (`Scripts/`).
+- `apple/`: Swift package for the Mac app and all shared code (`Sources/Laydio`), packaging scripts (`Scripts/`).
 - `ios/`: generator for the iPhone, iPad, widgets and Watch project. It compiles the same sources in place. `Laydio.xcodeproj` is generated; never edit it by hand.
 - `windows/`: early Windows skeleton.
 - `legal/`, `docs/`, `Scripts/`: policies, documentation, repository checks and release tooling.
 
 ## Mac
     cd apple
-    swift build --build-tests
-    swift test --skip-build --no-parallel      # the full suite needs --no-parallel
     Scripts/make-app.sh release                # dist/Laydio.app
 
 ## iPhone and iPad

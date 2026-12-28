@@ -1,0 +1,9 @@
+# Release size budgets, in bytes. A release that grows past one of these fails Scripts/check-size-budgets.sh until the number is raised on purpose.
+# Measured 2026-12-25 (arm64 Mac build, stripped; Android release APK with R8): headroom is about 8 percent.
+mac_executable_max=47000000
+mac_app_max=94000000
+mac_dmg_max=56000000
+mac_zip_max=62000000
+android_apk_max=40000000
+# A stripped program keeps a few thousand symbol-table entries; an unstripped one has close to a million.
+mac_symbols_max=20000

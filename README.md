@@ -11,7 +11,7 @@
 [![Licence](https://img.shields.io/badge/licence-source%20available%2C%20all%20rights%20reserved-0f766e?style=flat-square&labelColor=475569)](#-licence)
 [![Privacy](https://img.shields.io/badge/privacy-no%20account%20%C2%B7%20no%20ads%20%C2%B7%20no%20analytics-0f766e?style=flat-square&labelColor=475569)](#-privacy)
 
-**[⬇️ Download](#-download)** &nbsp;·&nbsp; **[✨ Features](#-features)** &nbsp;·&nbsp; **[🔒 Privacy](#-privacy)** &nbsp;·&nbsp; **[💬 Support](#-support)**
+**[⬇️ Download](#-download)** &nbsp;·&nbsp; **[✨ Features](#-features)** &nbsp;·&nbsp; **[🔒 Privacy](#-privacy)** &nbsp;·&nbsp; **[💬 Support](#-support)** &nbsp;·&nbsp; **[🌐 Website](https://reddyapps.app/apps/laydio)**
 
 </div>
 
@@ -28,7 +28,7 @@
 | **iPhone and iPad** | [Join the TestFlight beta](https://testflight.apple.com/join/PAbTh5EQ) | iOS 18 or later. The Watch app comes with it. |
 | **Mac** | [`LaydioMusicBeta-0.1.45-Mac.dmg`](../../releases/download/2026.12.06/LaydioMusicBeta-0.1.45-Mac.dmg) (or the [zip](../../releases/download/2026.12.06/LaydioMusicBeta-0.1.45-Mac.zip)) | macOS 14 or later, version 0.1.45. Signed and notarized by Apple. |
 
-Every download is on the [Releases](../../releases) page with its SHA-256 checksum (`shasum -a 256 <file>`). How a release is made: [docs/RELEASING.md](docs/RELEASING.md).
+Every download is on the [Releases](../../releases) page with its SHA-256 checksum (`shasum -a 256 <file>`).
 
 ## ✨ Features
 
@@ -46,10 +46,10 @@ The full list is in [docs/FEATURES.md](docs/FEATURES.md). In short:
 
 - No ads, no analytics and no account.
 - Your library, history and logins stay on your device.
-- iCloud sync is optional.
+- iCloud sync uses your own private iCloud account and can be switched off in Settings.
 - Notices are created on your device; there is no Laydio server.
 
-Read the [Privacy policy](legal/privacy.md) and the [Terms](legal/terms.md).
+Read the [Privacy policy](https://reddyapps.app/apps/laydio/privacy) and the [Terms](legal/terms.md).
 
 ## 📚 Read more
 
@@ -58,12 +58,11 @@ Read the [Privacy policy](legal/privacy.md) and the [Terms](legal/terms.md).
 | [Features](docs/FEATURES.md) | What each app does |
 | [Known limits](docs/KNOWN-LIMITS.md) | What is not done yet |
 | [Building](docs/BUILDING.md) | Folders, build commands and compatibility |
-| [Releasing](docs/RELEASING.md) | How downloads are made and checked |
-| [Privacy policy](legal/privacy.md) · [Terms](legal/terms.md) · [Licences](legal/licenses.md) | Legal |
+| [Privacy policy](https://reddyapps.app/apps/laydio/privacy) · [Terms](legal/terms.md) · [Licences](legal/licenses.md) | Legal |
 
 ## 💬 Support
 
-Write to contact@lokeshreddy.dev. A diagnostic report contains no logins and is safe to attach.
+Help and questions: [Support](https://reddyapps.app/apps/laydio/support) · [Guide](https://reddyapps.app/apps/laydio/guide) · [Release notes](https://reddyapps.app/apps/laydio/release-notes). Write to support@reddyapps.app for help, or contact@reddyapps.app for anything else. A diagnostic report contains no logins and is safe to attach.
 
 ## ⚖️ Disclaimer and legal notice
 
@@ -76,7 +75,7 @@ Laydio is an independent, personal project. It is **not** associated with, spons
 - **Trademarks.** All names and logos belong to their owners and are used only to say what Laydio works with.
 - **No warranty.** Laydio is a beta, provided as it is. To the extent the law allows, the author is not liable for any loss or damage from using it.
 
-The full wording is in the [Terms of Use](legal/terms.md) and the [Privacy policy](legal/privacy.md); software from other authors is listed, with its licences, in [Open-source licences](legal/licenses.md).
+The full wording is in the [Terms of Use](legal/terms.md) and the [Privacy policy](https://reddyapps.app/apps/laydio/privacy); software from other authors is listed, with its licences, in [Open-source licences](legal/licenses.md).
 
 ## 📜 Licence
 

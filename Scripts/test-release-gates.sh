@@ -39,7 +39,7 @@ make_repo() {   # a fresh repository that passes every gate; $1 = folder
   local R="$1"; rm -rf "$R" "$TMP/origin.git"; mkdir -p "$R/Scripts" "$R/apple/dist" "$R/apple/.build/artifacts/sparkle/Sparkle/bin" "$R/ios/Scripts" "$R/docs/releases"
   git init -q --bare "$TMP/origin.git"; git -C "$R" init -q -b main; git -C "$R" remote add origin "$TMP/origin.git"; git -C "$R" config user.email t@example.invalid; git -C "$R" config user.name Test
   for f in verify-release-artifacts.sh release.sh update-feed.sh notes_html.py appcast_add.py; do cp "$SRC/Scripts/$f" "$R/Scripts/"; done
-  printf '#!/bin/bash\nexit 0\n' > "$R/Scripts/check-no-secrets.sh"; chmod +x "$R/Scripts/check-no-secrets.sh" "$R"/Scripts/*.sh
+  printf '#!/bin/bash\nexit 0\n' > "$R/Scripts/check-no-secrets.sh"; printf '#!/bin/bash\nexit 0\n' > "$R/Scripts/check-size-budgets.sh"; chmod +x "$R/Scripts/check-no-secrets.sh" "$R"/Scripts/*.sh
   printf '#!/bin/bash\necho "sparkle:edSignature=\\"SIG\\" length=\\"5\\""\n' > "$R/apple/.build/artifacts/sparkle/Sparkle/bin/sign_update"; chmod +x "$R/apple/.build/artifacts/sparkle/Sparkle/bin/sign_update"
   echo 'VERSION = "1.0"' > "$R/ios/Scripts/generate-project.py"; echo 50 > "$R/apple/build-number.txt"
   printf '<?xml version="1.0"?>\n<rss><channel>\n</channel></rss>\n' > "$R/appcast.xml"

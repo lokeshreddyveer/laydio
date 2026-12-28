@@ -66,7 +66,10 @@ public static class Engine
         callback = (_, ok, json) =>
         {
             Waiting.Remove(callback!);
-            done.SetResult((ok != 0, Marshal.PtrToStringUTF8(json) ?? ""));
+            var text = Marshal.PtrToStringUTF8(json) ?? "";
+            // A failure arrives as {"error": words, "kind": case}; the words are what is shown.
+            if (ok == 0) { try { text = JsonNode.Parse(text)?["error"]?.GetValue<string>() ?? text; } catch { } }
+            done.SetResult((ok != 0, text));
         };
         Waiting.Add(callback);
         call(callback);
