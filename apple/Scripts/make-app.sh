@@ -15,6 +15,13 @@ BIN=$(swift build -c "$CONFIG" --product Laydio --show-bin-path)/Laydio
 APP=dist/Laydio.app
 rm -rf "$APP"; mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/Laydio"
+# The program that ships has no symbol table (about 64 MB of the build); the symbols stay next to the app, in dist/Laydio.app.dSYM, for reading crash reports.
+# Exported symbols and the program's UUID are unchanged, so the dSYM keeps matching.
+if [ "$CONFIG" = release ]; then
+  rm -rf dist/Laydio.app.dSYM
+  dsymutil "$BIN" -o dist/Laydio.app.dSYM 2>/dev/null
+  strip -S -x "$APP/Contents/MacOS/Laydio"
+fi
 sed -e "s/__VERSION__/$VERSION/" -e "s/__BUILD__/$BUILD/" Configuration/Info.plist > "$APP/Contents/Info.plist"
 for LANG in en hi te; do cp -R "Resources/Localization/$LANG.lproj" "$APP/Contents/Resources/$LANG.lproj"; done
 mkdir -p "$APP/Contents/Resources/Notices" && cp Resources/Notices/*.txt "$APP/Contents/Resources/Notices/"

@@ -130,6 +130,8 @@ res_refs, res_files = [], []
 for r in ("Assets.xcassets",):
     if os.path.isdir(os.path.join(ROOT, APP_DIR, r)):
         ref = file_ref(f"{APP_DIR}/{r}", kind="folder.assetcatalog", tree="SOURCE_ROOT"); res_refs.append(ref); res_files.append(build_file(ref, r, "Resources"))
+if os.path.isfile(os.path.join(ROOT, APP_DIR, "PrivacyInfo.xcprivacy")):
+    ref = file_ref(f"{APP_DIR}/PrivacyInfo.xcprivacy", kind="text.xml", tree="SOURCE_ROOT"); res_refs.append(ref); res_files.append(build_file(ref, "PrivacyInfo.xcprivacy", "Resources"))
 for code in ("en", "hi", "te"):
     ref = file_ref(f"../apple/Resources/Localization/{code}.lproj", kind="folder", tree="SOURCE_ROOT"); res_refs.append(ref); res_files.append(build_file(ref, f"{code}.lproj", "Resources"))
 if os.path.isdir(os.path.join(ROOT, "../apple/Resources/Models")):

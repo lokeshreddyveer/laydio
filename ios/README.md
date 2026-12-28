@@ -11,8 +11,10 @@ and the iOS-only files in `Laydio/` (Info.plist, icon, launch colour).
     xcodebuild -project Laydio.xcodeproj -scheme Laydio -destination 'generic/platform=iOS Simulator' build
 
 The generator also runs `../apple/Scripts/gen-builtin-key.py`, so the built-in service keys are compiled in when the key files exist.
+Those key files are not in the repository (`apple/Sources/Laydio/Generated/` is ignored), and the checked-in `Laydio.xcodeproj` lists them. On a fresh clone run both scripts
+first; opening the checked-in project as it is reports the generated files as missing.
 
 ## Run it on your iPhone or iPad
 
-Open `Laydio.xcodeproj`, select the Laydio target, Signing & Capabilities, tick Automatically manage signing and pick your team
-(the generator keeps it in `.signing-team`). Choose the device and press Run.
+Run the generator, open `Laydio.xcodeproj`, and choose the device. The project signs manually (Apple Development, the provisioning profile named "Laydio iOS Development"),
+with the team the generator keeps in `.signing-team`; to sign with your own team, change the team there and the profile name in `Scripts/generate-project.py`, then generate again.

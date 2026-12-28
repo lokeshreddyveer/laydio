@@ -267,6 +267,7 @@ Features/Music/MusicHomeLogic.swift
 Features/Music/MusicHorizontalScroll.swift
 Features/Music/MusicHotkeysSection.swift
 Features/Music/MusicHub.swift
+Features/Music/MusicHubMoves.swift
 Features/Music/MusicIcons.swift
 Features/Music/MusicIconsMotion.swift
 Features/Music/MusicImportPage.swift
@@ -363,6 +364,8 @@ Features/Music/Playlist/MusicSmartPlaylistScreens.swift
 Features/Music/Podcasts/MusicPodcastsPage.swift
 Features/Music/Raga/MusicClassicalPane.swift
 Features/Music/Raga/MusicRagaSheet.swift
+Features/Music/Raga/MusicSplitPane.swift
+Features/Music/Settings/MusicAboutHelpSettings.swift
 Features/Music/Settings/MusicAccessibilitySettings.swift
 Features/Music/Settings/MusicDataAndPrivacySettings.swift
 Features/Music/Settings/MusicInstalledSettingsSection.swift
@@ -418,6 +421,7 @@ Services/Music/Automation/MusicHotkeys.swift
 Services/Music/Automation/MusicLocalAPI.swift
 Services/Music/Automation/MusicScheduler.swift
 Services/Music/Automation/MusicVoice.swift
+Services/Music/Automation/MusicVolumeRamps.swift
 Services/Music/Automix/MusicAnalysisCache.swift
 Services/Music/Automix/MusicAnalysisModel.swift
 Services/Music/Automix/MusicAutomixController.swift
@@ -476,6 +480,7 @@ Services/Music/Core/MusicUserLanguages.swift
 Services/Music/Core/UIActivity.swift
 Services/Music/Devices/MusicDeviceDiscovery.swift
 Services/Music/Devices/MusicDevices.swift
+Services/Music/Devices/MusicPake.swift
 Services/Music/Devices/MusicPlayerRemoteAdapter.swift
 Services/Music/Devices/MusicRemoteClient.swift
 Services/Music/Devices/MusicRemoteHost.swift
@@ -726,6 +731,7 @@ Services/Music/Library/MusicLibraryFacets.swift
 Services/Music/Library/MusicLibraryOrdering.swift
 Services/Music/Library/MusicLibraryPlaylistOps.swift
 Services/Music/Library/MusicLibraryStats.swift
+Services/Music/Library/MusicPendingMoves.swift
 Services/Music/Library/MusicPlaylistFiles.swift
 Services/Music/Library/MusicPlaylistFolders.swift
 Services/Music/Library/MusicPlaylistTools.swift
@@ -746,6 +752,7 @@ Services/Music/Local/LocalFilesProvider.swift
 Services/Music/Local/LocalFolderTree.swift
 Services/Music/Local/LocalLibraryIndex.swift
 Services/Music/Local/LocalLibraryTidy.swift
+Services/Music/Local/LocalLossyDecoding.swift
 Services/Music/Local/LocalMediaFolders.swift
 Services/Music/Local/LocalScanWalk.swift
 Services/Music/Local/LocalTagFileWriter.swift
@@ -1107,6 +1114,9 @@ Support/Extracted.swift
 Support/Features/Settings/Components/SettingsComponents.swift
 Support/Features/Settings/Services/NotificationPermission.swift
 Support/Features/Shared/Views/SetuTimeline.swift
+Support/LaydioAppInfo.swift
+Support/LoadGeneration.swift
+Support/MusicPlatform.swift
 Support/Playback/AudioOwnership.swift
 Support/Playback/MediaCommandRouter.swift
 Support/Playback/NowPlayingArtwork.swift
