@@ -5,9 +5,13 @@ cd "$(dirname "$0")"
 NDK="${ANDROID_NDK_HOME:-$HOME/Library/Android/sdk/ndk/android-ndk-r30}"
 SDK="$HOME/Library/org.swift.swiftpm/swift-sdks/swift-6.4.3-RELEASE_android.artifactbundle/swift-android"
 CONFIG="${1:-release}"
+export LAYDIO_ANDROID_LOG="$(mktemp "${TMPDIR:-/tmp}/laydio-android.XXXXXX")"
 bash ../core/Scripts/android.sh -c "$CONFIG" | tail -1
-grep -q "Build complete" /tmp/laydio-android.log
-CORE=$(find ../core/.build -name libLaydioCore.so -ipath "*$CONFIG*" | head -1)
+grep -q "Build complete" "$LAYDIO_ANDROID_LOG"
+BIN=$(cd ../core && "$HOME/Library/Developer/Toolchains/swift-6.4.3-RELEASE.xctoolchain/usr/bin/swift" build --swift-sdk aarch64-unknown-linux-android28 -c "$CONFIG" --show-bin-path)
+CORE="$BIN/libLaydioCore.so"
+[ -f "$CORE" ] || { echo "libLaydioCore.so not found in $BIN" >&2; exit 1; }
+rm -f "$LAYDIO_ANDROID_LOG"
 OUT=app/src/main/jniLibs/arm64-v8a
 rm -rf "$OUT" && mkdir -p "$OUT"
 cp "$CORE" "$OUT/"

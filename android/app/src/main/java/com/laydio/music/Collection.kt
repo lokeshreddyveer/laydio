@@ -85,8 +85,8 @@ fun CollectionScreen(page: Page) {
                     Box {
                         IconButton({ menu = true }) { Icon(Icons.Default.MoreHoriz, "More", tint = Forge.text) }
                         DropdownMenu(menu, { menu = false }, containerColor = Forge.elevated) {
-                            DropdownMenuItem({ Text("Play next") }, { songs.asReversed().forEach { Playback.playNext(it) }; menu = false })
-                            DropdownMenuItem({ Text("Add to queue") }, { songs.forEach { Playback.addToQueue(it) }; menu = false })
+                            DropdownMenuItem({ Text("Play next") }, { Playback.playNext(songs); menu = false })
+                            DropdownMenuItem({ Text("Add to queue") }, { Playback.addToQueue(songs); menu = false })
                             DropdownMenuItem({ Text("New playlist from these songs") }, { Model.newPlaylist(collection.title, songs); menu = false })
                             Model.library.playlists.forEach { p -> DropdownMenuItem({ Text("Add to ${p.name}") }, { songs.forEach { Model.add(it, p) }; menu = false }) }
                         }

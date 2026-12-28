@@ -14,8 +14,20 @@ import androidx.compose.ui.platform.LocalContext
 import org.json.JSONObject
 
 class MainActivity : ComponentActivity() {
+    private var askedForNotifications = false
+    private val notificationPermission = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Asked once, the first time a download starts; the system stops showing the prompt after repeated refusals.
+        Downloads.askNotifications = {
+            val needed = android.os.Build.VERSION.SDK_INT >= 33 &&
+                checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
+            if (needed && !askedForNotifications) {
+                askedForNotifications = true
+                notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
         enableEdgeToEdge(statusBarStyle = androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT), navigationBarStyle = androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
         Engine.start(applicationContext)
         Playback.connect(applicationContext)

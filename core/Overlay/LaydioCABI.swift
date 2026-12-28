@@ -1,7 +1,7 @@
 import Foundation
 
 // The C interface used by the Windows app (P/Invoke) and, through a small JNI file, by Android.
-// Answers are UTF-8 JSON, valid only while the callback runs. Callbacks arrive during `laydio_pump`, on the thread that calls it.
+// Answers are UTF-8 JSON (a failure is {"error", "kind"}), valid only while the callback runs. Callbacks arrive during `laydio_pump`, on the thread that calls it.
 
 public typealias LaydioCallback = @convention(c) (_ context: UnsafeMutableRawPointer?, _ ok: Int32, _ json: UnsafePointer<CChar>) -> Void
 
@@ -10,7 +10,7 @@ private struct Reply: @unchecked Sendable {
     let context: UnsafeMutableRawPointer?
     func send(_ ok: Bool, _ text: String) { text.withCString { callback(context, ok ? 1 : 0, $0) } }
     func send(_ value: some Encodable) {
-        guard let data = try? MusicJSONCoding.makeEncoder().encode(value) else { return send(false, "\"encoding failed\"") }
+        guard let data = try? MusicJSONCoding.makeEncoder().encode(value) else { return send(false, "{\"error\":\"The answer could not be prepared.\",\"kind\":\"other\"}") }
         send(true, String(decoding: data, as: UTF8.self))
     }
 }
@@ -65,7 +65,7 @@ public func laydio_stream(_ trackJSON: UnsafePointer<CChar>, _ context: UnsafeMu
             let track = try MusicJSONCoding.makeDecoder().decode(MusicTrack.self, from: data)
             reply.send(try await LaydioEngine.shared.stream(for: track))
         } catch {
-            reply.send(false, String(describing: error))
+            reply.send(false, MusicErrorEnvelope.json(for: error))
         }
     }
 }
@@ -78,10 +78,10 @@ public func laydio_call(_ method: UnsafePointer<CChar>, _ arguments: UnsafePoint
         do {
             let a = try MusicJSONCoding.makeDecoder().decode(LaydioEngine.Arguments.self, from: data)
             let answer = try await LaydioEngine.shared.call(method, a)
-            LaydioPreferencesFile.save()
+            LaydioPreferencesFile.save(after: method)
             reply.send(answer)
         } catch {
-            reply.send(false, String(describing: error))
+            reply.send(false, MusicErrorEnvelope.json(for: error))
         }
     }
 }

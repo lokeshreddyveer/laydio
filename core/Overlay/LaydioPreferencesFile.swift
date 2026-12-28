@@ -20,6 +20,12 @@ enum LaydioPreferencesFile {
         written = data
     }
 
+    /// Requests that only read. Anything not listed here may change a preference, so it is saved after (a new method fails safe).
+    static let readOnlyMethods: Set<String> = ["library", "home", "find", "lyrics", "more", "settings.get", "taste.get", "radio.list", "podcast.top", "podcast.search",
+                                               "podcast.show", "explore.chart", "explore.collections", "explore.collection", "server.cover"]
+
+    static func save(after method: String) { if !readOnlyMethods.contains(method) { save() } }
+
     static func save() {
         guard let file else { return }
         let all = UserDefaults.app.dictionaryRepresentation()

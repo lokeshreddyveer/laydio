@@ -45,9 +45,11 @@ object Engine {
         }
     }
 
-    fun start(context: Context) {
+    @Synchronized fun start(context: Context) {
         if (started) return
         started = true
+        // The engine's caches go where the system can trim them and "Clear cache" reaches them: the app's cache folder, not a hidden folder inside its files.
+        runCatching { android.system.Os.setenv("XDG_CACHE_HOME", context.cacheDir.absolutePath, true) }
         Native.start(context.filesDir.absolutePath.toByteArray(), certificates(context).toByteArray())
     }
 
@@ -67,11 +69,15 @@ object Engine {
         return file.absolutePath
     }
 
+    /** A failure arrives as {"error": words, "kind": case}; the words are what the person is shown. */
+    private fun failureWords(text: String) = runCatching { JSONObject(text).getString("error") }.getOrDefault(text)
+
     private fun ask(call: (Reply) -> Unit, done: (Boolean, String) -> Unit) {
         waiting++
         call(Reply { ok, bytes ->
             waiting--
-            done(ok, String(bytes))
+            val text = String(bytes)
+            done(ok, if (ok) text else failureWords(text))
         })
         if (!pumping) {
             pumping = true

@@ -62,7 +62,7 @@ object ListenBrainz {
         Engine.listenBrainz("connect", JSONObject().put("query", given)) { o, error ->
             val name = o?.optString("user")?.ifEmpty { null }
             // The engine's error reads like refused("Token invalid."); the person is shown the words inside.
-            if (name == null) return@listenBrainz done(error?.let { Regex("\"(.*)\"").find(it)?.groupValues?.get(1) } ?: "ListenBrainz could not check that token.")
+            if (name == null) return@listenBrainz done(error ?: "ListenBrainz could not check that token.")
             token = given
             user = name
             prefs?.edit()?.putString("listenbrainz.token", Secrets.seal(given))?.putString("listenbrainz.user", name)?.apply()
@@ -103,7 +103,7 @@ object LastFm {
         user = account?.optString("user")?.ifEmpty { null }
     }
 
-    private fun words(error: String?) = error?.let { Regex("\"(.*)\"").find(it)?.groupValues?.get(1) } ?: "Last.fm could not be reached."
+    private fun words(error: String?) = error ?: "Last.fm could not be reached."
 
     /** Gets a sign-in token, opens Last.fm for approval, then asks every 5 seconds (up to 60 times) until the person approves. */
     fun connect(key: String, secret: String, open: (String) -> Unit) {

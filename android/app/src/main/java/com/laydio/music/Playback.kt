@@ -49,9 +49,18 @@ object Playback {
         private set
     val position: Long get() = player?.currentPosition ?: 0
     val duration: Long get() = player?.duration?.coerceAtLeast(0) ?: 0
+    private val tickHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var ticking = false
+    /** Ticks while a song plays; a pause, a seek or a new song wakes it once more so the progress lines show where it stands, and it then rests (no wake-ups while paused or closed). */
     private val ticker = object : Runnable {
-        override fun run() { clock = position; if (playing && kotlin.math.abs(clock - savedAt) > 5_000) keepPlace(); if (playing) { loadAhead(); fadeIntoNext() }; android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(this, 400) }
+        override fun run() {
+            clock = position
+            if (playing && kotlin.math.abs(clock - savedAt) > 5_000) keepPlace()
+            if (playing) { loadAhead(); fadeIntoNext() }
+            if (playing) tickHandler.postDelayed(this, 400) else ticking = false
+        }
     }
+    private fun wakeTicker() { if (!ticking) { ticking = true; tickHandler.removeCallbacks(ticker); ticker.run() } }
 
     private var player: Player? = null
     private var connecting = false
@@ -135,6 +144,9 @@ object Playback {
             if (direct) { keepPlace(ended = true); nextEpisode() } else move("next", JSONObject().put("flag", true))
         }
         override fun onPlayerError(error: PlaybackException) { playing = false; message = "This song would not play." }
+        override fun onEvents(player: Player, events: Player.Events) {
+            if (events.containsAny(Player.EVENT_IS_PLAYING_CHANGED, Player.EVENT_POSITION_DISCONTINUITY, Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_PLAYBACK_STATE_CHANGED, Player.EVENT_TIMELINE_CHANGED)) wakeTicker()
+        }
     }
 
     fun connect(context: Context) {
@@ -145,7 +157,7 @@ object Playback {
         val future = MediaController.Builder(app, SessionToken(app, ComponentName(app, PlaybackService::class.java))).buildAsync()
         future.addListener({
             connecting = false
-            if (!future.isCancelled) { player = future.get().also { it.addListener(listener); playing = it.isPlaying }; ticker.run() }
+            if (!future.isCancelled) { player = future.get().also { it.addListener(listener); playing = it.isPlaying }; wakeTicker() }
         }, ContextCompat.getMainExecutor(app))
     }
 
@@ -319,8 +331,9 @@ object Playback {
         crossfade?.end()
         p.stop()
         val metadata = MediaMetadata.Builder().setTitle(title).setArtist(subtitle).setArtworkUri(artwork?.let(Uri::parse)).build()
-        // Android refuses plain http, and many stations and feeds that list an http address serve the same stream over https.
-        val secure = if (url.startsWith("http://", true)) "https://" + url.substring(7) else url
+        // A station the person chose to play is streamed at the address it lists, even when that is plain http (many Icecast streams are); the address is
+        // approved for that one origin. Feeds and episodes are asked for over https.
+        val secure = if (kind == "live") { CleartextPolicy.approveStation(url); url } else if (url.startsWith("http://", true)) "https://" + url.substring(7) else url
         val item = MediaItem.Builder().setMediaId(url).setUri(secure).setMediaMetadata(metadata).build()
         p.setPlaybackSpeed(if (kind == "episode") speed else 1f)
         if (kind != "episode") { p.setMediaItem(item); p.prepare(); p.play(); return }
@@ -404,7 +417,18 @@ object Playback {
 
     fun cycleRepeat() = edit("repeat", JSONObject().put("mode", when (repeat) { "off" -> "all"; "all" -> "one"; else -> "off" }))
 
-    fun playNext(track: Entry) = if (queue.isEmpty()) play(listOf(track), 0) else edit("playNext", JSONObject().put("tracks", Engine.raw(listOf(track))))
+    fun playNext(track: Entry) = playNext(listOf(track))
 
-    fun addToQueue(track: Entry) = if (queue.isEmpty()) play(listOf(track), 0) else edit("add", JSONObject().put("tracks", Engine.raw(listOf(track))))
+    fun addToQueue(track: Entry) = addToQueue(listOf(track))
+
+    /** One engine call for the whole list; the engine takes arrays, and the local queue only updates when the answer arrives. */
+    fun playNext(tracks: List<Entry>) {
+        if (tracks.isEmpty()) return
+        if (queue.isEmpty()) play(tracks, 0) else edit("playNext", JSONObject().put("tracks", Engine.raw(tracks)))
+    }
+
+    fun addToQueue(tracks: List<Entry>) {
+        if (tracks.isEmpty()) return
+        if (queue.isEmpty()) play(tracks, 0) else edit("add", JSONObject().put("tracks", Engine.raw(tracks)))
+    }
 }

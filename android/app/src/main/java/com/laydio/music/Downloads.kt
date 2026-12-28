@@ -8,7 +8,6 @@ import android.os.Looper
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import java.io.File
-import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
 import java.util.concurrent.Executors
@@ -27,6 +26,9 @@ object Downloads {
     val songs = mutableStateListOf<Entry>()
     /** Songs being fetched, or that could not be, with what to say about each. */
     val pending = mutableStateMapOf<String, Pair<Entry, String>>()
+    private val attempts = HashMap<String, Int>()
+    /** Never reused, so a fetch from before a remove can not match a later add. */
+    private var lastAttempt = 0
 
     fun init(context: Context) {
         if (folder != null) return
@@ -39,7 +41,7 @@ object Downloads {
         }.orEmpty()
         songs.addAll(read("index.json").filter { file(it.key).exists() })
         // What was still waiting when the app was closed is fetched again.
-        read("queue.json").forEach(::add)
+        read("queue.json").forEach { add(it, askedByPerson = false) }
     }
 
     /** Writes down what is still waiting, and keeps the app alive for as long as something is. */
@@ -58,34 +60,38 @@ object Downloads {
 
     fun has(track: Entry) = songs.any { it.key == track.key }
 
-    fun add(track: Entry) {
+    /** Set by the activity; asks for permission to show the progress notification (Android 13 and later). */
+    var askNotifications: (() -> Unit)? = null
+
+    fun add(track: Entry, askedByPerson: Boolean = true) {
         if (track.kind != "track" || has(track) || pending[track.key]?.second == WAITING) return
+        if (askedByPerson) askNotifications?.invoke()
         // SoundCloud uploads are streamed only, never saved (as on iPhone).
         if (JSONObject(track.raw).optString("providerID").equals("soundcloud", true)) { pending[track.key] = track to STREAM_ONLY; return }
         pending[track.key] = track to WAITING
+        val mine = ++lastAttempt
+        attempts[track.key] = mine
         changed()
         Engine.stream(track) { stream, error ->
-            if (pending[track.key] == null) return@stream
+            if (attempts[track.key] != mine) return@stream
             if (stream == null) { pending[track.key] = track to (error ?: "No source would give this song."); changed(); return@stream }
             if (stream.url.contains("sndcdn.com") || stream.url.contains(".m3u8")) { pending[track.key] = track to STREAM_ONLY; changed(); return@stream }
-            worker.execute { fetch(track, stream) }
+            worker.execute { fetch(track, stream, mine) }
         }
     }
 
-    private fun fetch(track: Entry, stream: Stream) {
+    private fun fetch(track: Entry, stream: Stream, attempt: Int) {
         val target = file(track.key)
         val part = File(target.path + ".part")
         val failure = runCatching {
-            val connection = URL(stream.url).openConnection() as HttpURLConnection
-            connection.connectTimeout = 15_000
-            connection.readTimeout = 30_000
-            stream.headers.forEach { (k, v) -> connection.setRequestProperty(k, v) }
-            try {
-                check(connection.responseCode in 200..299) { "The source answered ${connection.responseCode}." }
-                val type = connection.contentType.orEmpty().lowercase()
+            val request = okhttp3.Request.Builder().url(stream.url).apply { stream.headers.forEach { (k, v) -> header(k, v) } }.build()
+            CleartextPolicy.client.newCall(request).execute().use { response ->
+                check(response.isSuccessful) { "The source answered ${response.code}." }
+                val type = response.header("Content-Type").orEmpty().lowercase()
                 check("mpegurl" !in type && !type.startsWith("text/")) { STREAM_ONLY }
+                val body = checkNotNull(response.body) { "The source sent nothing." }
                 var total = 0L
-                connection.inputStream.use { input ->
+                body.byteStream().use { input ->
                     part.outputStream().use { output ->
                         val buffer = ByteArray(64 * 1024)
                         while (true) {
@@ -97,17 +103,16 @@ object Downloads {
                         }
                     }
                 }
-                val expected = connection.contentLengthLong
+                val expected = body.contentLength()
                 check(total > 0 && (expected < 0 || total == expected)) { "The download was cut short." }
                 check(part.renameTo(target)) { "The song could not be saved." }
-            } finally {
-                connection.disconnect()
             }
         }.exceptionOrNull()
         if (failure != null) part.delete()
         main.post {
-            // Removed while it was being fetched: nothing is kept.
-            if (pending[track.key] == null) { target.delete(); return@post }
+            // Removed while it was being fetched: nothing is kept. Removed and added again: the newer fetch owns the file.
+            if (attempts[track.key] == null) { target.delete(); return@post }
+            if (attempts[track.key] != attempt) return@post
             if (failure == null) { pending.remove(track.key); songs.add(0, track); save() }
             else pending[track.key] = track to ((failure as? IllegalStateException)?.message ?: "The download failed.")
             changed()
@@ -116,6 +121,7 @@ object Downloads {
 
     fun remove(track: Entry) {
         pending.remove(track.key)
+        attempts.remove(track.key)
         if (songs.removeAll { it.key == track.key }) { file(track.key).delete(); save() }
         changed()
     }

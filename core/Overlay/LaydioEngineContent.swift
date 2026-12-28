@@ -34,7 +34,12 @@ extension LaydioEngine {
     }
     /// A set of songs picked for the listener (a mix, or one of their own playlists): tapping it plays the songs.
     struct Mix: Encodable, Sendable {
-        var providerID = "mix", id: String, title: String, subtitle: String, thumbnails: [MusicThumbnail], tracks: [MusicTrack]
+        var providerID = "mix"
+        var id: String
+        var title: String
+        var subtitle: String
+        var thumbnails: [MusicThumbnail]
+        var tracks: [MusicTrack]
     }
     struct Section: Encodable, Sendable { var title: String; var items: [Item] }
 

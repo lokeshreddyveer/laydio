@@ -55,7 +55,9 @@ extension LaydioEngine {
                 CollectionCard(id: $0.id.raw, title: $0.title, summary: $0.summary, category: $0.category.rawValue, artwork: $0.artworkURL, source: $0.providerName)
             }
         case "explore.collection":
-            let all = try await collectionDirectory()
+            var all = try await collectionDirectory()
+            // The quick sources' first page may not hold a card from a slow source: wait for the full directory before giving up.
+            if !all.contains(where: { $0.id.raw == a.id }) { all = try await collectionDirectory(complete: true) }
             guard let one = all.first(where: { $0.id.raw == a.id }) else { throw MusicError.notFound }
             let loader = ExploreLiveCollectionLoader(fetcher: ExploreLiveFetcher())
             return try await loader.items(of: one).map(item)
@@ -67,22 +69,34 @@ extension LaydioEngine {
 
     /// The directory asks every source and can take a minute; as on iPhone, the quick sources' first page is handed over at once and the
     /// full directory replaces it in the keep when the slow sources have answered.
-    private func collectionDirectory() async throws -> [ExploreCollection] {
-        if let kept = Self.collectionsKept, Date().timeIntervalSince(kept.at) < 15 * 60 { return kept.list }
-        let box = CollectionsBox()
-        Task.detached {
-            do {
-                let all = try await ExploreLiveCollectionLoader(fetcher: ExploreLiveFetcher()).directory(early: { await box.setFirst($0) })
-                await box.setFull(all)
-                await MainActor.run { Self.collectionsKept = (Date(), all) }
-            } catch { await box.fail() }
+    private func collectionDirectory(complete: Bool = false) async throws -> [ExploreCollection] {
+        if let kept = Self.collectionsKept, Date().timeIntervalSince(kept.at) < (complete ? 14 * 60 : 15 * 60) { return kept.list }
+        // Callers that arrive while a crawl is running share it instead of starting another.
+        let box: CollectionsBox
+        if let running = Self.collectionsRunning { box = running } else {
+            box = CollectionsBox()
+            Self.collectionsRunning = box
+            Task.detached {
+                do {
+                    let all = try await ExploreLiveCollectionLoader(fetcher: ExploreLiveFetcher()).directory(early: { await box.setFirst($0) })
+                    await box.setFull(all)
+                    await MainActor.run { Self.collectionsKept = (Date(), all); Self.collectionsRunning = nil }
+                } catch {
+                    await box.fail()
+                    await MainActor.run { Self.collectionsRunning = nil }
+                }
+            }
         }
+        let deadline = Date().addingTimeInterval(60)
         while true {
-            if let first = await box.answer() { 
+            let finished = await box.isDone()
+            if let first = await box.answer(), !complete || finished {
                 if !first.isEmpty, await box.isDone() == false { await MainActor.run { Self.collectionsKept = (Date().addingTimeInterval(-14 * 60), first) } }
                 return first
             }
             if await box.failed { throw MusicError.network("no source answered") }
+            // A source that hangs without failing must not hold the request (and the host's pump) forever.
+            if Date() > deadline { throw MusicError.network("The music sources took too long to answer.") }
             try await Task.sleep(nanoseconds: 200_000_000)
         }
     }
@@ -96,6 +110,7 @@ extension LaydioEngine {
         func isDone() -> Bool { full != nil }
     }
     private static var collectionsKept: (at: Date, list: [ExploreCollection])?
+    private static var collectionsRunning: CollectionsBox?
 
     private func card(_ s: PodcastSubscription) -> ShowCard {
         ShowCard(id: s.feedURL.absoluteString, title: s.title, author: s.author, artwork: s.artwork?.absoluteString)

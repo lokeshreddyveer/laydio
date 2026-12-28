@@ -308,6 +308,7 @@ Services/Music/Local/AcoustID/ChromaprintTool.swift
 Services/Music/Local/LocalEntryEdits.swift
 Services/Music/Local/LocalFolderTree.swift
 Services/Music/Local/LocalLibraryIndex.swift
+Services/Music/Local/LocalLossyDecoding.swift
 Services/Music/Local/Maintenance/MusicCollectionSafety.swift
 Services/Music/Local/Maintenance/MusicPatchSummary.swift
 Services/Music/Local/MusicMetadataFill.swift

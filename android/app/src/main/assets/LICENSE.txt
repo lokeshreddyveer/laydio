@@ -1,0 +1,51 @@
+Laydio Music Beta
+Copyright (c) 2026 Lokesh Reddy Veerabhadra. All rights reserved.
+
+This is proprietary software. The source code, the artwork, the app icon, the
+written text and the other original material in this repository (together, "Laydio")
+are the property of Lokesh Reddy Veerabhadra, who owns the copyright in them.
+
+1. What is permitted
+   You may read the source code in this repository to understand how Laydio
+   works. You may use a released copy of the Laydio app on devices you own or
+   control, for personal, non-commercial use, under the Terms of Use in
+   legal/terms.md. The app is licensed to you, not sold.
+
+2. What is not permitted
+   Without the written permission of the copyright holder, you may not copy,
+   modify, merge, translate, publish, distribute, sublicense, sell, rent or lease
+   Laydio or any part of it, make derivative works from it, or use it to build
+   or train another product or service. You may not remove or alter this notice.
+   Nothing in this file grants any right in the names, logos or app icon of
+   Laydio, or any licence under any patent of the copyright holder. Any
+   permission not stated here is reserved.
+
+   Exception for the Chromaprint library. The Mac and iPhone/iPad apps contain
+   Chromaprint, which includes parts of FFmpeg under the GNU Lesser General
+   Public License 2.1. Because of that licence, nothing in this file or in the
+   Terms of Use prevents you from modifying Laydio for your own use to the extent
+   needed to replace or update Chromaprint in your copy, or from reverse
+   engineering Laydio to the extent needed to debug such modifications. On
+   request, the copyright holder will supply the materials needed to relink
+   Laydio with a modified Chromaprint, as described in THIRD_PARTY_NOTICES.md
+   (Part 2.1). This exception does not allow you to distribute modified copies of
+   Laydio, and it does not apply to any other part of Laydio.
+
+3. Third-party material is not covered by this licence
+   Laydio includes and links software, data and other material written by other
+   people. That material stays under the copyright and the licence of its own
+   authors, whichever licence applies to the particular copy that is distributed.
+   This file does not relicense any of it, and nothing in it limits the rights
+   that those licences give you. The components, their copyright holders, their
+   licences and the notices they require are listed in THIRD_PARTY_NOTICES.md,
+   and each component's own licence text is kept with it.
+
+4. No warranty
+   LAYDIO IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED,
+   INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+   PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE COPYRIGHT HOLDER
+   BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF
+   CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH
+   LAYDIO OR ITS USE.
+
+Contact: contact@reddyapps.app

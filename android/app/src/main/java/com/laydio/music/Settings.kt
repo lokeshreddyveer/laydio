@@ -33,6 +33,7 @@ fun SettingsScreen(equalizer: () -> Unit, sources: () -> Unit, downloads: () -> 
     var connecting by remember { mutableStateOf(false) }
     var lastFm by remember { mutableStateOf(false) }
     var addingServer by remember { mutableStateOf(false) }
+    var about by remember { mutableStateOf(false) }
     val read = { o: JSONObject?, error: String? ->
         if (o == null) notice = error ?: "That did not work." else { autoplay = o.getBoolean("autoplay"); country = o.getString("country"); crossfade = o.optInt("crossfade") }
     }
@@ -107,7 +108,7 @@ fun SettingsScreen(equalizer: () -> Unit, sources: () -> Unit, downloads: () -> 
         item { SettingLink("Restore a backup", "Adds to what is here; nothing is removed. Works with a backup from iPhone or Mac", { restore.launch(arrayOf("application/json", "text/*", "application/octet-stream")) }) }
         item { SettingLink("Clear listening history", null, { clearing = true }) }
         item { Group("Application") }
-        item { SettingRow("About Laydio", "Version " + (context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: ""), null) {} }
+        item { SettingLink("About, help and legal", "Version " + AppInfo.version(context), { about = true }) }
     }
 
     if (choosing) AlertDialog(
@@ -131,6 +132,7 @@ fun SettingsScreen(equalizer: () -> Unit, sources: () -> Unit, downloads: () -> 
     if (connecting) ListenBrainzDialog { connecting = false }
     if (lastFm) LastFmDialog { lastFm = false }
     if (addingServer) ServerDialog { addingServer = false }
+    if (about) AboutDialog { about = false }
     notice?.let { AlertDialog(onDismissRequest = { notice = null }, text = { Text(it) }, confirmButton = { TextButton({ notice = null }) { Text("OK") } }) }
 }
 

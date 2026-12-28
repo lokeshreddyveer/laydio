@@ -31,17 +31,14 @@ Services/Music/Room/MusicRoomProtocol.swift
 Services/Music/Room/MusicRoomSession.swift
 Services/Music/Room/MusicRoomSync.swift
 Services/Music/Shared/LocalLyricsProviderShared.swift
-Services/Music/Shared/MusicEffectSettings.swift
 Services/Music/Shared/MusicEntityArtworkShared.swift
 Services/Music/Shared/MusicLyricsSubLines.swift
 Services/Music/Shared/MusicRecommenderRuntime.swift
 Features/Music/Chrome/MusicDragAndDrop.swift
-Services/Music/Shared/MusicReverbRoom.swift
 Features/Music/MusicLibraryLogic.swift
 Services/Music/Shared/MusicLayoutClass.swift
 Services/Podcasts/PodcastGlobalSearch.swift
 Services/Music/Sync/MusicSyncIO.swift
-Services/Music/Stats/MusicStats.swift
 Services/Music/Providers/SpotifyEmbed.swift
 Services/Music/Providers/YouTubeMusic/Accounts/YouTubeMusicAccountBuiltIns.swift
 Services/Music/Providers/YouTubeMusic/Accounts/YouTubeMusicAccountManager.swift
@@ -82,6 +79,4 @@ Services/Music/Discovery/Language/MusicLanguageHub.swift
 Services/Music/Discovery/Language/MusicNewReleases.swift
 Services/Music/Shared/MusicStatsEngine.swift
 Services/Music/Shared/MusicStatsFile.swift
-Services/Music/Stats/MusicInsights.swift
-Services/Music/Setup/MusicSetupFlow.swift
 Services/Music/Stats/MusicTasteBias.swift

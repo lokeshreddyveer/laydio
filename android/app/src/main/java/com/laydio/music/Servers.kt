@@ -17,7 +17,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import org.json.JSONObject
 
-class Server(val id: String, val label: String)
+class Server(val id: String, val label: String, val address: String = "")
 
 /** The person's own Subsonic or Navidrome servers. Passwords are kept encrypted on the phone and handed to the engine when it starts. */
 object Servers {
@@ -51,7 +51,8 @@ object Servers {
         Engine.server(method, arguments) { o ->
             if (o == null) return@server done(null, null)
             val rows = o.getJSONArray("servers")
-            list = (0 until rows.length()).map { rows.getJSONObject(it).let { r -> Server(r.getString("id"), r.getString("label")) } }
+            list = (0 until rows.length()).map { rows.getJSONObject(it).let { r -> Server(r.getString("id"), r.getString("label"), r.optString("address")) } }
+            CleartextPolicy.setServers(list.map { it.address })
             done(o.optString("added").ifEmpty { null }, o.optString("problem").ifEmpty { null })
         }
     }

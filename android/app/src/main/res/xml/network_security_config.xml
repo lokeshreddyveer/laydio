@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- Personal servers and some radio stations are only reachable over http, and Android cannot name them ahead of time.
+         The platform therefore allows it, and the app decides per address (CleartextPolicy): every request made through the app's HTTP client (playback, pictures, downloads) goes through its checks.
+         The engine's own network calls are separate and are not covered by this file. -->
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

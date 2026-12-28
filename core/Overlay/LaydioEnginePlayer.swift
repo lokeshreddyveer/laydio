@@ -140,10 +140,21 @@ extension LaydioEngine {
 
     /// The next song, as when one ends (`auto`) or when Next is tapped. Near the end, endless playback adds similar songs first.
     private func advance(auto: Bool) async -> QueueAnswer {
-        if library.settings.endlessPlayback, queue.firstAutoplayIndex == nil, let cur = queue.index, queue.entries.count - cur <= 2, queue.repeatMode == .off, queue.current != nil {
-            let known = Set(queue.entries.map(\.track.uid))
+        advanceSerial += 1
+        let serial = advanceSerial
+        if library.settings.endlessPlayback, queue.firstAutoplayIndex == nil, let cur = queue.index, queue.entries.count - cur <= 2, queue.repeatMode == .off, queue.current != nil, !fetchingAutoplay {
+            fetchingAutoplay = true
+            let epoch = queue.epoch
+            let startedAt = queue.index
             let picks = await autoplayPicks(want: MusicAutoplayEngine.fillTo)?.picks ?? []
+            fetchingAutoplay = false
+            // The queue was replaced while the songs were fetched (a new album started): they belong to the old one, and moving on would skip a song of the new one.
+            guard queue.epoch == epoch else { return queueAnswer(moved: false) }
+            let known = Set(queue.entries.map(\.track.uid))
             queue.append(picks.map(\.track).filter { !known.contains($0.uid) }, auto: true)
+            // Another Next, or a jump, moved the pointer while the songs were fetched. The host already plays that answer and drops this one
+            // as stale, so moving again here would leave the engine a row ahead of what plays.
+            guard queue.index == startedAt, advanceSerial == serial else { return queueAnswer(moved: false) }
         }
         return queueAnswer(moved: queue.advance(auto: auto) != nil)
     }

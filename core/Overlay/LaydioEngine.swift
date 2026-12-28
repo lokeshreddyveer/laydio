@@ -10,6 +10,9 @@ import Foundation
     private var started = false
     /// The play queue: the same value logic the iPhone app plays from. Hosts only supply the audio.
     var queue = MusicQueue()
+    /// True while a fetch for endless playback is under way, so a second Next tap does not start (and add) another batch.
+    var fetchingAutoplay = false
+    var advanceSerial = 0
 
     struct Source: Codable, Sendable { var id: String; var name: String; var enabled: Bool }
     struct SearchAnswer: Codable, Sendable { var tracks: [MusicTrack]; var failed: [String] }

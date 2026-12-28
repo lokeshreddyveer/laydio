@@ -34,10 +34,17 @@ static void reply(void *context, int ok, const char *json) {
     jclass type = (*env)->GetObjectClass(env, callback);
     jmethodID method = (*env)->GetMethodID(env, type, "reply", "(Z[B)V");
     jsize n = (jsize)strlen(json);
-    jbyteArray bytes = (*env)->NewByteArray(env, n);
-    (*env)->SetByteArrayRegion(env, bytes, 0, n, (const jbyte *)json);
-    (*env)->CallVoidMethod(env, callback, method, ok ? JNI_TRUE : JNI_FALSE, bytes);
-    (*env)->DeleteLocalRef(env, bytes);
+    jbyteArray bytes = method ? (*env)->NewByteArray(env, n) : NULL;
+    if (bytes) {
+        (*env)->SetByteArrayRegion(env, bytes, 0, n, (const jbyte *)json);
+        (*env)->CallVoidMethod(env, callback, method, ok ? JNI_TRUE : JNI_FALSE, bytes);
+        (*env)->DeleteLocalRef(env, bytes);
+    }
+    // A handler that threw must not leave the exception pending: the next JNI call in this pump would abort the process.
+    if ((*env)->ExceptionCheck(env)) {
+        (*env)->ExceptionDescribe(env);
+        (*env)->ExceptionClear(env);
+    }
     (*env)->DeleteLocalRef(env, type);
     (*env)->DeleteGlobalRef(env, callback);
 }
