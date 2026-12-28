@@ -1,8 +1,15 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+
+// The release key stays outside the repository: a properties file (storeFile, storePassword, keyAlias, keyPassword) named by
+// LAYDIO_ANDROID_SIGNING, else ~/Documents/keys/laydio/android-signing.properties. Without it a release build is left unsigned.
+val signingFile = File(System.getenv("LAYDIO_ANDROID_SIGNING") ?: "${System.getProperty("user.home")}/Documents/keys/laydio/android-signing.properties")
+val signing = Properties().also { if (signingFile.isFile) signingFile.inputStream().use(it::load) }
 
 android {
     namespace = "com.laydio.music"
@@ -11,12 +18,21 @@ android {
         applicationId = "com.laydio.music"
         minSdk = 28
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1"
+        versionCode = 62
+        versionName = "0.1.62"
         ndk { abiFilters += "arm64-v8a" }
+    }
+    signingConfigs {
+        if (signing.getProperty("storeFile") != null) create("release") {
+            storeFile = file(signing.getProperty("storeFile"))
+            storePassword = signing.getProperty("storePassword")
+            keyAlias = signing.getProperty("keyAlias")
+            keyPassword = signing.getProperty("keyPassword")
+        }
     }
     buildTypes {
         release {
+            signingConfigs.findByName("release")?.let { signingConfig = it }
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
