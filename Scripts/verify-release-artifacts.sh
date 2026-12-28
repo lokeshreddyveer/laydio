@@ -5,7 +5,7 @@
 #   MAC=<version> TAG=<tag> NOTES=<file> Scripts/verify-release-artifacts.sh
 #
 # Hard gates (every failure is listed, not only the first):
-#   * the code is committed and pushed, and the app was built from it (apple/dist/Laydio.commit is HEAD, or apple/ has not changed since)
+#   * the code is committed and pushed, and the app was built from it (apple/dist/Laydio.commit is HEAD, or apple/ has not changed since, apart from the build counter)
 #   * the disk image is notarized and stapled, Gatekeeper accepts it, the app inside is signed, hardened, accepted, arm64, the right version and build, and carries the update feed and key
 #   * the zip is intact, holds the same app version, and its checksum is written; the update feed is signed with the key in the Keychain and the build is higher than the feed's
 #   * iPhone and iPad keep the pinned version until the App Store release
@@ -40,7 +40,7 @@ REC="apple/dist/Laydio.commit"
 if [ -f "$REC" ]; then
   SHA="$(tr -d '[:space:]' < "$REC")"
   if [ "$SHA" = "$HEAD_SHA" ]; then ok "the app was built from this commit"
-  elif git cat-file -e "$SHA^{commit}" 2>/dev/null && git diff --quiet "$SHA" HEAD -- apple 2>/dev/null; then ok "apple/ has not changed since the app was built ($(git rev-parse --short "$SHA"))"
+  elif git cat-file -e "$SHA^{commit}" 2>/dev/null && git diff --quiet "$SHA" HEAD -- apple ':(exclude)apple/build-number.txt' 2>/dev/null; then ok "apple/ has not changed since the app was built ($(git rev-parse --short "$SHA"))"
   else bad "the app was built from another commit than HEAD and apple/ has changed since; build again"; fi
 else bad "$REC is missing (make-app.sh records the commit the app was built from)"; fi
 
