@@ -27,7 +27,7 @@ object AppInfo {
     const val DEVELOPER = "Reddy Apps"
     const val COPYRIGHT = "© 2026 Reddy Apps"
     const val CONTACT = "contact@reddyapps.app"
-    const val SUPPORT = "support@reddyapps.app"
+    const val SUPPORT = "contact@reddyapps.app"
     private const val SITE = "https://reddyapps.app/apps/laydio"
     const val WEBSITE = SITE
     const val SUPPORT_PAGE = "$SITE/support"

@@ -8,7 +8,7 @@ enum LaydioAppInfo {
     static let copyright = "© 2026 Reddy Apps"
 
     static let contactEmail = "contact@reddyapps.app"
-    static let supportEmail = "support@reddyapps.app"
+    static let supportEmail = "contact@reddyapps.app"
 
     static let siteRoot = "https://reddyapps.app/apps/laydio"
     static var website: URL { URL(string: siteRoot)! }

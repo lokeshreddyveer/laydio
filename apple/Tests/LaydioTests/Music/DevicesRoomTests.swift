@@ -94,7 +94,7 @@ struct DevicesRoomTests {
 
     @Test func initialsUseTheFirstLettersOfTwoWords() {
         #expect(MusicAvatarLogic.initials("Asha Rao") == "AR")
-        #expect(MusicAvatarLogic.initials("lokesh") == "L")
+        #expect(MusicAvatarLogic.initials("sam") == "S")
         #expect(MusicAvatarLogic.initials("Living-Room iPad extra") == "LR")
         #expect(MusicAvatarLogic.initials("") == "?")
         #expect(MusicAvatarLogic.initials("  ...  ") == "?")

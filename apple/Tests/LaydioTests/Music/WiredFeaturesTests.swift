@@ -157,7 +157,7 @@ import Testing
         s.lastFired = now.addingTimeInterval(-10); #expect(!MusicScheduleRules.isDue(s, now: now, calendar: cal))
     }
     @Test func outputRulesMatchByName() {
-        #expect(MusicScheduleRules.ruleMatches(MusicOutputRule(match: "airpods", calls: []), outputName: "Lokesh's AirPods Pro"))
+        #expect(MusicScheduleRules.ruleMatches(MusicOutputRule(match: "airpods", calls: []), outputName: "Sam's AirPods Pro"))
         #expect(!MusicScheduleRules.ruleMatches(MusicOutputRule(match: "", calls: []), outputName: "x"))
     }
     @Test func localAPIRouterChecksTokenAndBody() {

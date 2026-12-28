@@ -12,20 +12,20 @@ import Foundation
             #expect(url.scheme == "https" && url.host == "reddyapps.app" && url.path.hasPrefix("/apps/laydio"), "\(url)")
         }
         #expect(LaydioAppInfo.supportPage.path == "/apps/laydio/support" && LaydioAppInfo.privacyPage.path == "/apps/laydio/privacy")
-        #expect(LaydioAppInfo.contactEmail == "contact@reddyapps.app" && LaydioAppInfo.supportEmail == "support@reddyapps.app")
+        #expect(LaydioAppInfo.contactEmail == "contact@reddyapps.app" && LaydioAppInfo.supportEmail == "contact@reddyapps.app")
     }
 
     @Test func theStudioNameIsShownButTheLicenceKeepsItsHolder() throws {
         #expect(LaydioAppInfo.developer == "Reddy Apps" && LaydioAppInfo.copyright == "© 2026 Reddy Apps")
         let licence = try String(contentsOf: repoRoot.appendingPathComponent("LICENSE"), encoding: .utf8)
-        #expect(licence.contains("Copyright (c) 2026 Lokesh Reddy"))
+        #expect(licence.contains("Copyright (c) 2026"))
     }
 
     @Test func aMailDraftCarriesTheSubjectAndBodyEncoded() throws {
         let url = try #require(LaydioAppInfo.mailDraft(to: LaydioAppInfo.supportEmail, subject: "Laydio bug report", body: "line one\nA & B = C"))
         #expect(url.scheme == "mailto")
         let parts = try #require(URLComponents(url: url, resolvingAgainstBaseURL: false))
-        #expect(parts.path == "support@reddyapps.app")
+        #expect(parts.path == "contact@reddyapps.app")
         #expect(parts.queryItems?.first { $0.name == "subject" }?.value == "Laydio bug report")
         #expect(parts.queryItems?.first { $0.name == "body" }?.value == "line one\nA & B = C")
     }

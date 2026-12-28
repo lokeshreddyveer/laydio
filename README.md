@@ -6,7 +6,7 @@
 
 <p>A native music and podcast player for the services and servers you already use,<br>on Mac, iPhone, iPad and Apple Watch.</p>
 
-[![Platforms](https://img.shields.io/badge/platforms-Mac%20%C2%B7%20iPhone%20%C2%B7%20iPad%20%C2%B7%20Watch-0f766e?style=flat-square&labelColor=475569)](#-download)
+[![Platforms](https://img.shields.io/badge/platforms-Mac%20%C2%B7%20iPhone%20%C2%B7%20iPad%20%C2%B7%20Watch%20%C2%B7%20Android-0f766e?style=flat-square&labelColor=475569)](#-download)
 [![Status](https://img.shields.io/badge/status-beta-0f766e?style=flat-square&labelColor=475569)](#-download)
 [![Licence](https://img.shields.io/badge/licence-source%20available%2C%20all%20rights%20reserved-0f766e?style=flat-square&labelColor=475569)](#-licence)
 [![Privacy](https://img.shields.io/badge/privacy-no%20account%20%C2%B7%20no%20ads%20%C2%B7%20no%20analytics-0f766e?style=flat-square&labelColor=475569)](#-privacy)
@@ -27,6 +27,7 @@
 |---|---|---|
 | **iPhone and iPad** | [Join the TestFlight beta](https://testflight.apple.com/join/PAbTh5EQ) | iOS 18 or later. The Watch app comes with it. |
 | **Mac** | [`LaydioMusicBeta-0.1.62-Mac.dmg`](../../releases/download/2026.12.28/LaydioMusicBeta-0.1.62-Mac.dmg) (or the [zip](../../releases/download/2026.12.28/LaydioMusicBeta-0.1.62-Mac.zip)) | macOS 14 or later, version 0.1.62. Signed and notarized by Apple. Updates itself. |
+| **Android** | [`LaydioMusicBeta-0.1.62-Android.apk`](../../releases/download/2026.12.28/LaydioMusicBeta-0.1.62-Android.apk) | Android 9 or later, version 0.1.62. Signed APK; allow installs from your browser or file manager when asked. |
 
 Every download is on the [Releases](../../releases) page with its SHA-256 checksum (`shasum -a 256 <file>`).
 
@@ -62,7 +63,7 @@ Read the [Privacy policy](https://reddyapps.app/apps/laydio/privacy) and the [Te
 
 ## 💬 Support
 
-Help and questions: [Support](https://reddyapps.app/apps/laydio/support) · [Guide](https://reddyapps.app/apps/laydio/guide) · [Release notes](https://reddyapps.app/apps/laydio/release-notes). Write to support@reddyapps.app for help, or contact@reddyapps.app for anything else. A diagnostic report contains no logins and is safe to attach.
+Help and questions: [Support](https://reddyapps.app/apps/laydio/support) · [Guide](https://reddyapps.app/apps/laydio/guide) · [Release notes](https://reddyapps.app/apps/laydio/release-notes). Write to contact@reddyapps.app for help or anything else. A diagnostic report contains no logins and is safe to attach.
 
 ## ⚖️ Disclaimer and legal notice
 

@@ -100,8 +100,9 @@ Scripts/check-no-secrets.sh >/dev/null 2>&1 && ok "no secrets in tracked files" 
 echo "Owner name"
 # The owner's name appears only in the licence text (LICENSE and its in-app copies), and only as "Lokesh Reddy". Everywhere else the studio name is used.
 NAMED="$(git grep -l -e "Veerabhadra" -e "Lokesh" -- . ':!LICENSE' ':!apple/Resources/Notices/LICENSE.txt' ':!android/app/src/main/assets/LICENSE.txt' ':!Scripts/verify-release-artifacts.sh' ':!apple/Tests' ':!apple/Sources/Laydio/Services/Music/Core/MusicDeviceName.swift' 2>/dev/null | head -5)"
+RM="$(git grep -il "Reddy Apps" -- README.md 2>/dev/null | head -1)"
 LONG="$(git grep -l "Veerabhadra" -- LICENSE apple/Resources/Notices/LICENSE.txt android/app/src/main/assets/LICENSE.txt 2>/dev/null | head -5)"
-if [ -z "$NAMED$LONG" ]; then ok "the owner's name appears only in the licence text, as 'Lokesh Reddy'"; else bad "the owner's name appears outside the licence text, or in full (use 'Reddy Apps'):"; echo "$NAMED$LONG" | sed 's/^/      /'; fi
+if [ -z "$NAMED$LONG$RM" ]; then ok "the owner's name appears only in the licence text, as 'Lokesh Reddy'"; else bad "the owner's name appears outside the licence text, or in full (use 'Reddy Apps'):"; echo "$NAMED$LONG$RM" | sed 's/^/      /'; fi
 
 echo "Dependencies"
 "$PYTHON3" Scripts/audit-dependencies.py >/dev/null 2>&1 && ok "dependency report is clean" || bad "dependency report is not clean (vulnerable or could not be checked): run Scripts/audit-dependencies.py"

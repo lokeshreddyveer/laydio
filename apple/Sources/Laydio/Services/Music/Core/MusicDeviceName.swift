@@ -6,7 +6,7 @@ import SystemConfiguration
 import UIKit
 #endif
 
-/// This device's own name ("Lokesh's MacBook Pro"), read without the network. `ProcessInfo.hostName` resolves the host through DNS and can block
+/// This device's own name ("Sam's MacBook Pro"), read without the network. `ProcessInfo.hostName` resolves the host through DNS and can block
 /// the thread for many seconds on some networks; it is never used for a display name.
 enum MusicDeviceName {
     static func current() -> String {
