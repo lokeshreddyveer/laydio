@@ -195,4 +195,10 @@ import Foundation
         #expect(csv.components(separatedBy: "\n").first == "disc,number,title,artists,duration_seconds")
         #expect(MusicAlbumExport.plainText(title: "T", items: items).hasPrefix("T\n1-1. Say"))
     }
+
+    @Test func csvKeepsAFormulaLookingTitleAsText() {
+        let csv = MusicAlbumExport.csv(items: [item("1", "=HYPERLINK(\"x\")", disc: 1, number: 1), item("2", "@cmd", disc: 1, number: 2)])
+        #expect(csv.contains("\"'=HYPERLINK(\"\"x\"\")\""))
+        #expect(csv.contains("\"'@cmd\""))
+    }
 }

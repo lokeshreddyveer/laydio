@@ -8,7 +8,7 @@ import Foundation
     private func makeRig() -> Rig {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("worldwide-\(UUID().uuidString)", isDirectory: true)
         let suite = "worldwide.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
+        let defaults = TestDefaults.make(suite)!
         defaults.set("us", forKey: MusicDiscoveryRegion.defaultsKey)
         let hub = MusicHub(directory: root, defaults: defaults)
         hub.registry.setEnabled(true, id: ITunesChartsDiscoveryProvider.id)
@@ -35,6 +35,24 @@ import Foundation
         r.model.worldwideSection = .countries
         r.model.push(.country("jp")); r.model.pop()
         #expect(r.model.worldwideSection == .countries, "Back returns to the part that was open")
+    }
+
+    @Test func backFromALanguageThenACountryKeepsTheAppsCountry() {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("worldwide-\(UUID().uuidString)", isDirectory: true)
+        let suite = "worldwide.\(UUID().uuidString)"
+        let defaults = TestDefaults.make(suite)!
+        defer { try? FileManager.default.removeItem(at: root); defaults.removePersistentDomain(forName: suite) }
+        defaults.set("us", forKey: MusicDiscoveryRegion.defaultsKey)
+        let choice = MusicRegionChoice(defaults: defaults)
+        let hub = MusicHub(directory: root, defaults: defaults)
+        let model = ExploreModel(hub: hub, defaults: defaults, choice: choice, fetcher: StubFetcher(songs: 12), retryPause: 0)
+        model.choose(tab: .worldwide)
+        model.push(.language("telugu"))
+        model.push(.country("jp"))
+        #expect(choice.region == "jp")
+        model.pop(); model.pop()
+        #expect(choice.region == "us", "Back must not turn the saved country into worldwide")
+        #expect(defaults.string(forKey: MusicDiscoveryRegion.defaultsKey) == "us")
     }
 
     @Test func openingACountryNeverCarriesALanguageAndLeavingGivesTheScreenBack() {

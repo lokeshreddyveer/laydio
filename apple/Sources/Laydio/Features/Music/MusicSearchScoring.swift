@@ -160,10 +160,9 @@ enum MusicSearchScoring {
 
     /// Songs in the order of how well they fit; the merged order breaks ties.
     static func rankTracks(_ tracks: [MusicTrack], query: String) -> [MusicTrack] {
-        tracks.enumerated().sorted { a, b in
-            let x = score(track: a.element, query: query), y = score(track: b.element, query: query)
-            return abs(x - y) > 1e-9 ? x > y : a.offset < b.offset
-        }.map(\.element)
+        // Each song is scored once; the sort compares the stored scores.
+        let scored = tracks.enumerated().map { (offset: $0.offset, element: $0.element, score: score(track: $0.element, query: query)) }
+        return scored.sorted { a, b in abs(a.score - b.score) > 1e-9 ? a.score > b.score : a.offset < b.offset }.map(\.element)
     }
 }
 
@@ -179,7 +178,8 @@ enum MusicArtistRelevance {
     /// are dropped; an empty answer hides the group.
     static func relevant(_ artists: [MusicArtist], query: String, tracks: [MusicTrack], albums: [MusicAlbum]) -> [MusicArtist] {
         let topTracks = Array(MusicSearchScoring.rankTracks(tracks, query: query).prefix(creditDepth))
-        let topAlbums = Array(albums.sorted { MusicSearchScoring.score(album: $0, query: query) > MusicSearchScoring.score(album: $1, query: query) }.prefix(3))
+        let scoredAlbums = albums.enumerated().map { (offset: $0.offset, element: $0.element, score: MusicSearchScoring.score(album: $0.element, query: query)) }
+        let topAlbums = Array(scoredAlbums.sorted { $0.score != $1.score ? $0.score > $1.score : $0.offset < $1.offset }.prefix(3).map(\.element))
         var credited: [String] = []
         for r in topTracks.flatMap(\.artists) + topAlbums.flatMap(\.artists) {
             let n = MusicSearchRanker.normalise(r.name)

@@ -4,7 +4,7 @@ import Foundation
 
 /// The fixes that came out of the audit of Listen Now, each pinned by a test.
 @Suite("Listen Now: audit fixes")
-struct HomeAuditFixesTests {
+struct HomeRegressionTests {
     // MARK: one key for a language's release pool ("Try again" must forget what the hub stored)
 
     @Test func theKeyIsTheSameWhateverTheOrderOfTheSourcesThatAreOn() throws {
@@ -53,7 +53,7 @@ struct HomeAuditFixesTests {
         #expect(!HomePlaylists.isAbout(list("Weekend Vibes"), artist: "Ed"), "Ed is not in Weekend")
         #expect(!HomePlaylists.isAbout(list("Kikkoman Kitchen Hits"), artist: "KK"))
         #expect(HomePlaylists.isAbout(list("Arijit Singh Hits"), artist: "Arijit Singh"))
-        #expect(HomePlaylists.isAbout(list("ArijitSinghFans"), artist: "Arijit Singh") == false || true)   // a long name is matched as text: either answer is fine, the point is that it does not crash
+        #expect(!HomePlaylists.isAbout(list("ArijitSinghFans"), artist: "Arijit Singh"), "a name run into other words is not the artist's own list")
         #expect(HomePlaylists.isAbout(list("అనిరుధ్ రవిచందర్ హిట్స్"), artist: "అనిరుధ్"), "a script written without the Latin letters counts as long")
     }
 
@@ -125,8 +125,8 @@ struct HomeAuditFixesTests {
     @MainActor @Test func theBrowsingSourceIsPartOfWhatAFeedWasMadeUnder() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("feedsources-\(UUID().uuidString)", isDirectory: true)
         let suite = "feedsources.\(UUID().uuidString)"
-        defer { try? FileManager.default.removeItem(at: root); UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
-        let hub = MusicHub(directory: root, defaults: UserDefaults(suiteName: suite)!)
+        defer { try? FileManager.default.removeItem(at: root); TestDefaults.make(suite)?.removePersistentDomain(forName: suite) }
+        let hub = MusicHub(directory: root, defaults: TestDefaults.make(suite)!)
         let metadata = hub.registry.all.filter { $0 is any MusicMetadataProvider && !MusicRegistry.isDiscovery($0.id) }.map(\.id)
         try #require(metadata.count >= 2, "need two sources that can browse")
         for id in metadata.prefix(2) { hub.registry.setEnabled(true, id: id) }
@@ -139,7 +139,7 @@ struct HomeAuditFixesTests {
 }
 
 
-extension HomeAuditFixesTests {
+extension HomeRegressionTests {
     @Test func aHiddenItemIsNeverTheHeroAndAnotherIsChosenInstead() {
         let s = HomePersona.heavy()
         let plain = HomeEngine.compose(s, ctx: HomePersona.ctx(seed: 3))

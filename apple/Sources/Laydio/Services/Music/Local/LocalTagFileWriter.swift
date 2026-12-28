@@ -51,7 +51,7 @@ enum LocalTagFileWriter {
         if let n = p.discNumber, n > 0 { set["TPOS"] = numberPair(setting: n, existing: existing("TPOS")); drop.insert("TPOS") }
         guard !set.isEmpty else { return tag }
         var body = Data()
-        for f in frames where !drop.contains(f.id) { body += MusicID3LyricFrames.frame(f.id, Data(f.payload), version: version) }
+        for f in frames where !drop.contains(f.id) { body += MusicID3LyricFrames.frame(f.id, Data(f.payload), version: version, flags: f.flags) }
         for (id, v) in set.sorted(by: { $0.key < $1.key }) { body += MusicID3LyricFrames.frame(id, textPayload(v), version: version) }
         var out = Data("ID3".utf8)
         out.append(contentsOf: [UInt8(version), 0, 0])

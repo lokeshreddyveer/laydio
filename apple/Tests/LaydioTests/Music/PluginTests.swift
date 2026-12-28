@@ -230,6 +230,25 @@ private func zip(_ files: [(String, Data)]) -> Data {
         #expect(String(decoding: try await host.call("quick"), as: UTF8.self) == "7")
     }
 
+    @Test func aScriptThatNeverEndsStopsThePluginInsteadOfQueuingBehindIt() async throws {
+        // A busy loop that ends after 2.5 s, so the test process is not left spinning.
+        let host = makeHost("var plugin = { spin() { var t = Date.now(); while (Date.now() - t < 2500) {} }, quick() { return 7; } };", manifest(), dir: tempDir())
+        do { _ = try await host.call("spin", timeout: 0.3); Issue.record("expected timeout") }
+        catch let e as MusicError { if case .plugin(let m) = e { #expect(m.contains("timed out")) } else { Issue.record("wrong error \(e)") } }
+        try await Task.sleep(nanoseconds: 100_000_000)
+        #expect(host.isStopped)
+        // Later calls fail at once; they are not queued behind the blocked queue.
+        let started = Date()
+        do { _ = try await host.call("quick", timeout: 5); Issue.record("expected a refusal") }
+        catch let e as MusicError { if case .plugin(let m) = e { #expect(m.contains("stopped")) } else { Issue.record("wrong error \(e)") } }
+        #expect(Date().timeIntervalSince(started) < 1)
+        #expect(host.lastError?.contains("stopped") == true)
+        // The loop does end in the end: the host is usable again.
+        try await Task.sleep(nanoseconds: 2_800_000_000)
+        #expect(!host.isStopped)
+        #expect(String(decoding: try await host.call("quick"), as: UTF8.self) == "7")
+    }
+
     @Test func cancellationStopsTheCall() async throws {
         let host = makeHost("var plugin = { hang() { return new Promise(function () {}); } };", manifest(), dir: tempDir())
         let task = Task { try await host.call("hang", timeout: 30) }
@@ -288,7 +307,7 @@ private func zip(_ files: [(String, Data)]) -> Data {
 }
 
 @MainActor @Suite("Plugin manager") struct PluginManagerTests {
-    private func registry() -> MusicRegistry { MusicRegistry(defaults: UserDefaults(suiteName: "plugintests-\(UUID().uuidString)") ?? .standard) }
+    private func registry() -> MusicRegistry { MusicRegistry(defaults: TestDefaults.make("plugintests-\(UUID().uuidString)") ?? .standard) }
     private func package() -> Data {
         zip([("plugin.json", manifestJSON()), ("main.js", Data("var plugin = { async genres() { return [{ id: 'g', name: 'Rock' }]; } };".utf8))])
     }

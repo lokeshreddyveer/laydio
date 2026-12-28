@@ -46,6 +46,11 @@ struct MusicTrackMarksSheet: View {
         .sheetFrame(minWidth: 480, idealWidth: 520, minHeight: 520)
         .task(id: player.current?.uid) { await loadPicture() }
         .onAppear { introText = m.skipIntro.map { String(Int($0)) } ?? ""; outroText = m.skipOutro.map { String(Int($0)) } ?? "" }
+        // The sheet stays open when the song changes: the fields must show (and Save must write to) the song now playing, not the one it was opened on.
+        .onChange(of: player.current?.uid) { _, _ in
+            let now = player.currentMark
+            introText = now.skipIntro.map { String(Int($0)) } ?? ""; outroText = now.skipOutro.map { String(Int($0)) } ?? ""
+        }
     }
 
     private func section<C: View>(_ title: String, @ViewBuilder _ body: () -> C) -> some View {

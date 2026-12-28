@@ -388,7 +388,7 @@ struct PlayerFollowUpLogicTests {
     }
 
     @Test @MainActor func zoomStepsAndPersistence() {
-        let d = UserDefaults(suiteName: "zoomtests-\(UUID().uuidString)") ?? .standard
+        let d = TestDefaults.make("zoomtests-\(UUID().uuidString)") ?? .standard
         let z = MusicZoom(defaults: d)
         #expect(z.scale == 1)
         z.zoomIn(); #expect(z.scale == 1.1)

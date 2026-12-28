@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import Laydio
 
-@Suite struct PerfAndPriorityTests {
+@Suite(.serialized) struct PerfAndPriorityTests {
     @Test func historyMirrorConvertsOnlyNewRows() {
         var m = MusicHistoryMirror<Int, String>()
         var history = Array((1...1000).reversed())              // newest first

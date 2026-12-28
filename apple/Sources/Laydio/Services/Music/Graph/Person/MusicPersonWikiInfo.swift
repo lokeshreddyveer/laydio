@@ -220,8 +220,19 @@ enum MusicPersonWikiRules {
 /// Fetches and remembers the Wikipedia/Wikidata facts of a person. One small answer per person, kept for 30 days on this Mac; a miss is kept for a day so a person with no article
 /// is not asked again on every visit.
 actor MusicPersonWikiInfoLoader {
+    /// A title such as "AC/DC" must keep its slash escaped, or the summary address points at a different page.
+    static let summaryPathAllowed = CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "/"))
     static let shared = MusicPersonWikiInfoLoader()
     private var memory: [String: (info: MusicPersonWikiInfo?, at: Date)] = [:]
+    static let memoryLimit = 300
+    var rememberedCount: Int { memory.count }
+    /// Remembers an answer; past the limit the oldest ones go, so a long session of browsing people does not grow this without end.
+    func remember(_ key: String, _ info: MusicPersonWikiInfo?, at: Date) {
+        memory[key] = (info, at)
+        if memory.count > Self.memoryLimit {
+            for (k, _) in memory.sorted(by: { $0.value.at < $1.value.at }).prefix(memory.count - Self.memoryLimit) { memory[k] = nil }
+        }
+    }
     private var inFlight: [String: Task<MusicPersonWikiInfo?, Never>] = [:]
     private var wipes = 0
     static let hit: TimeInterval = 30 * 86_400, miss: TimeInterval = 86_400, partialKeep: TimeInterval = 3_600
@@ -253,14 +264,14 @@ actor MusicPersonWikiInfoLoader {
             if let m = memory[nameKey], Date().timeIntervalSince(m.at) < Self.keep(m.info) { return m.info }
             let looked = await Self.resolve(lookup, transport: transport)
             // A search that could not be asked is not "nobody found": it is asked again next time.
-            guard let found = looked.qid else { if !looked.failed { memory[nameKey] = (nil, Date()) }; return nil }
+            guard let found = looked.qid else { if !looked.failed { remember(nameKey, nil, at: Date()) }; return nil }
             qid = found; sitelinks = nil
         }
         guard qid != nil || tmdbID != nil else { return nil }
         let key = (qid ?? "tmdb" + (tmdbID ?? "")) + "|" + readingLanguages.prefix(3).joined(separator: ",")
         if let m = memory[key], Date().timeIntervalSince(m.at) < Self.keep(m.info) { return m.info }
         if let data = try? Data(contentsOf: file(key)), let saved = try? JSONDecoder.iso.decode(MusicPersonWikiInfo.self, from: data), Date().timeIntervalSince(saved.fetchedAt) < Self.hit {
-            memory[key] = (saved, saved.fetchedAt); return saved
+            remember(key, saved, at: saved.fetchedAt); return saved
         }
         if let running = inFlight[key] { return await running.value }
         let task = Task<MusicPersonWikiInfo?, Never> { await Self.fetch(qid: qid, tmdbID: tmdbID, sitelinks: sitelinks, readingLanguages: readingLanguages, transport: transport, tmdb: tmdb) }
@@ -269,7 +280,7 @@ actor MusicPersonWikiInfoLoader {
         let result = await task.value
         guard epoch == wipes else { return result }   // wiped while it ran: the caller still gets its answer, nothing is kept
         inFlight[key] = nil
-        memory[key] = (result, Date())
+        remember(key, result, at: Date())
         if let result, result.partial != true, let data = try? JSONEncoder.iso.encode(result) { try? data.write(to: file(key), options: .atomic) }
         return result
     }
@@ -294,7 +305,7 @@ actor MusicPersonWikiInfoLoader {
             let extras = claimsData.map { MusicPersonWikiRules.parseEntityExtras($0, qid: qid) }
             let titles = MusicPersonWikiRules.titles(sitelinks: givenSitelinks ?? extras?.sitelinks)
             if let wiki = MusicPersonWikiRules.chooseWiki(titles: titles, preferred: readingLanguages + (info.nativeLanguage.map { [$0] } ?? [])) {
-                let path = wiki.title.replacingOccurrences(of: " ", with: "_").addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? wiki.title
+                let path = wiki.title.replacingOccurrences(of: " ", with: "_").addingPercentEncoding(withAllowedCharacters: Self.summaryPathAllowed) ?? wiki.title
                 if let url = URL(string: "https://\(wiki.lang).wikipedia.org/api/rest_v1/page/summary/\(path)") {
                     if let data = try? await transport.get(url, query: [:], headers: MusicSourceKit.headers) {
                         if let s = MusicPersonWikiRules.parseSummary(data), MusicPersonWikiRules.summaryBelongs(s, to: qid) {

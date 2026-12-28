@@ -30,7 +30,7 @@ private final class Clock: @unchecked Sendable {
     func stop() { playing = false }
 }
 
-private func defaults() -> UserDefaults { UserDefaults(suiteName: "podcast.overhaul.\(UUID())")! }
+private func defaults() -> UserDefaults { TestDefaults.make("podcast.overhaul.\(UUID())")! }
 private let show = PodcastSubscription(feedURL: URL(string: "https://feeds.example/evening.xml")!, title: "The Evening Show", author: "Radio One", artwork: URL(string: "https://img.example/s.jpg"))
 private func episode(_ n: Int, published: Date? = nil) -> PodcastEpisode {
     PodcastEpisode(id: "g\(n)", title: "Episode \(n)", summary: "About \(n)", audioURL: URL(string: "https://cdn.example/\(n).mp3")!, published: published ?? Date(timeIntervalSince1970: 1_700_000_000 + Double(n) * 86_400), duration: 1800)
@@ -65,8 +65,6 @@ private let lookupJSON = #"{"resultCount":2,"results":[{"collectionId":22,"colle
     @Test func onlyTheTwoLetterRegionIsUsed() {
         #expect(PodcastCatalogService.region(Locale(identifier: "en_GB")) == "gb")
         #expect(PodcastCatalogService.region(Locale(identifier: "en")) == "us")
-        let c = Counter(); let s = service(Clock(), c)
-        _ = Task { try await s.top() }
     }
 
     @Test func chartIsReadInChartOrderWithFeedAddresses() async throws {
@@ -277,26 +275,37 @@ private let lookupJSON = #"{"resultCount":2,"results":[{"collectionId":22,"colle
         #expect(s.info[MPNowPlayingInfoPropertyPlaybackRate] as? Double == 0)
     }
 
-    // Laydio: the check that podcast playback leaves the video library player alone is gone with that player (see MIGRATION.md).
+    // Laydio: the check that podcast playback leaves the video library player alone is gone with that player.
 }
 
 @Suite("Podcasts: home, search and Back") @MainActor struct PodcastsHubTests {
-    private func hub(delay: UInt64 = 0, defaults d: UserDefaults = defaults()) -> PodcastsHub {
+    /// Whether a held request was cancelled, as seen from inside the request.
+    private final class Probe: @unchecked Sendable { var cancelled = false }
+
+    private func hub(delay: UInt64 = 0, probe: Probe? = nil, defaults d: UserDefaults = defaults()) -> PodcastsHub {
         let json = #"{"results":[{"collectionName":"Found","artistName":"x","feedUrl":"https://f.example/feed"}]}"#
-        let service = PodcastService(defaults: d, fetch: { _ in if delay > 0 { try await Task.sleep(nanoseconds: delay) }; return Data(json.utf8) })
+        let service = PodcastService(defaults: d, fetch: { _ in
+            if delay > 0 {
+                do { try await Task.sleep(nanoseconds: delay) } catch { probe?.cancelled = true; throw error }
+            }
+            return Data(json.utf8)
+        })
         let catalog = PodcastCatalogService(region: "us", directory: FileManager.default.temporaryDirectory.appendingPathComponent("pc-\(UUID())"), fetch: { _ in throw URLError(.notConnectedToInternet) })
         let lib = PodcastLibrary(defaults: d)
         return PodcastsHub(service: service, catalog: catalog, library: lib, player: PodcastPlayer(library: lib, engine: FakeEngine(), autoTick: false))
     }
 
     @Test func clearingTheSearchReturnsHomeAndCancelsTheRequest() async throws {
-        let h = hub(delay: 300_000_000)
+        let probe = Probe()
+        let h = hub(delay: 60_000_000_000, probe: probe)
         h.term = "garden"; h.search()
         #expect(h.searching && h.isSearchActive)
         h.clearSearch()
         #expect(!h.searching && h.found.isEmpty && h.term == "" && !h.isSearchActive && h.nav.section == .discover && h.nav.top == nil)
-        try await Task.sleep(nanoseconds: 450_000_000)
-        #expect(h.found.isEmpty && !h.isSearchActive)          // the late answer was dropped
+        // The request itself is told to stop (it would otherwise run for a minute), and nothing comes back from it.
+        for _ in 0..<500 where !probe.cancelled { try await Task.sleep(nanoseconds: 10_000_000) }
+        #expect(probe.cancelled)
+        #expect(h.found.isEmpty && !h.isSearchActive)
     }
 
     @Test func emptyingTheTextAlsoReturnsHome() async throws {
@@ -346,4 +355,16 @@ private let lookupJSON = #"{"resultCount":2,"results":[{"collectionId":22,"colle
     }
 }
 
-// Laydio: the library video player regression suite is gone with that player (see MIGRATION.md).
+// Laydio: the library video player regression suite is gone with that player.
+
+@Suite("Podcasts: ticker") @MainActor struct PodcastTickerTests {
+    @Test func theTickerRunsOnlyWhileAnEpisodeIsLoaded() {
+        let lib = PodcastLibrary(defaults: defaults())
+        let player = PodcastPlayer(library: lib, engine: FakeEngine(), autoTick: true)
+        #expect(!player.isTicking, "an app that never played anything does not tick")
+        player.play(ref(1))
+        #expect(player.isTicking)
+        player.close()
+        #expect(!player.isTicking)
+    }
+}

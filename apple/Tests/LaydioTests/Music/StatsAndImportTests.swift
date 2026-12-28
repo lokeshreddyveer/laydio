@@ -213,6 +213,18 @@ private func date(_ y: Int, _ m: Int, _ d: Int, _ h: Int = 12) -> Date { utc.dat
     }
 }
 
+@Suite @MainActor struct StatsBackgroundWriteTests {
+    @Test func writingForTheBackgroundSavesWithoutClosingThePlay() {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("stats-bg-" + UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let utc = Calendar(identifier: .gregorian)
+        let s = MusicStats(directory: dir, calendar: utc)
+        s.recordCounted(tr("1"), secs: 40, at: Date())
+        s.writeOnly()
+        #expect(MusicStats(directory: dir, calendar: utc).file.listens.count == 1)
+    }
+}
+
 @Suite struct StatsViewLogicTests {
     @Test func durationFormat() {
         #expect(MusicStatsFormat.duration(20) == "0m")
@@ -520,6 +532,10 @@ private func date(_ y: Int, _ m: Int, _ d: Int, _ h: Int = 12) -> Date { utc.dat
         let cur = ["a", "m1", "b", "m2", "c"]
         #expect(ImportUpdate.order(current: cur, spotify: ["c", "a", "b"]) == ["c", "m1", "a", "m2", "b"])
         #expect(ImportUpdate.order(current: ["a", "b", "a"], spotify: ["b", "a"]) == ["b", "a", "a"])
+    }
+
+    @Test func minimalMovesSurviveARepeatedSong() {
+        _ = ImportUpdate.minimalMoves(current: ["a", "a", "b"], target: ["b", "a", "a"])
     }
 
     @Test func minimalMovesMoveOnlyWhatIsNeeded() {

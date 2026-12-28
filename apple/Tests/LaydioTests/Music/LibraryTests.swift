@@ -179,3 +179,82 @@ struct LibraryTests {
         #expect(s.audioQuality == .high && !s.consentDone && s.crossfadeSeconds == 0)
     }
 }
+
+@MainActor
+struct StoreForwardCompatibilityTests {
+    private func dir() -> URL {
+        let d = FileManager.default.temporaryDirectory.appendingPathComponent("fwd-" + UUID().uuidString, isDirectory: true)
+        try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        return d
+    }
+    private func track(_ id: String) -> MusicTrack {
+        MusicTrack(id: id, providerID: "audius", title: "T" + id, durationMs: 1000, artists: [MusicArtistRef(id: "a", name: "A")])
+    }
+
+    @Test func oneUnreadableElementDoesNotEmptyTheList() throws {
+        let d = dir(); defer { try? FileManager.default.removeItem(at: d) }
+        let url = d.appendingPathComponent("liked.json")
+        let good = try String(data: MusicJSONCoding.makeEncoder().encode(track("1")), encoding: .utf8)!
+        let text = "{\"schemaVersion\":1,\"value\":[\(good),{\"title\":5}]}"
+        try Data(text.utf8).write(to: url)
+        let store = MusicJSONStore<[MusicTrack]>(url: url)
+        let loaded = store.load()
+        #expect(loaded?.map(\.id) == ["1"])
+        #expect(FileManager.default.fileExists(atPath: url.appendingPathExtension("bad").path))   // the original is kept
+    }
+
+    @Test func aFileFromANewerBuildIsNotOverwritten() throws {
+        let d = dir(); defer { try? FileManager.default.removeItem(at: d) }
+        let url = d.appendingPathComponent("liked.json")
+        let good = try String(data: MusicJSONCoding.makeEncoder().encode(track("1")), encoding: .utf8)!
+        let text = "{\"schemaVersion\":9,\"value\":[\(good)]}"
+        try Data(text.utf8).write(to: url)
+        let store = MusicJSONStore<[MusicTrack]>(url: url, debounce: .milliseconds(5))
+        _ = store.load()
+        store.save([])
+        store.flush()
+        #expect(try String(contentsOf: url, encoding: .utf8) == text)
+    }
+
+    @Test func aFileThatCannotBeReadIsNotOverwritten() throws {
+        let d = dir(); defer { try? FileManager.default.removeItem(at: d) }
+        let url = d.appendingPathComponent("liked.json")
+        let text = "{\"schemaVersion\":1,\"value\":[]}"
+        try Data(text.utf8).write(to: url)
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: url.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: url.path) }
+        let store = MusicJSONStore<[MusicTrack]>(url: url, debounce: .milliseconds(5))
+        #expect(store.load() == nil)
+        store.save([track("1")]); store.flush()
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: url.path)
+        #expect(try String(contentsOf: url, encoding: .utf8) == text, "an unreadable file is not replaced by this build's empty list")
+    }
+
+    @Test func afterTheWipeTheStoreSavesAgain() throws {
+        let d = dir(); defer { try? FileManager.default.removeItem(at: d) }
+        let url = d.appendingPathComponent("liked.json")
+        try Data("{\"schemaVersion\":9,\"value\":[]}".utf8).write(to: url)
+        let store = MusicJSONStore<[MusicTrack]>(url: url, debounce: .milliseconds(5))
+        _ = store.load()
+        store.delete()
+        store.save([track("1")]); store.flush()
+        #expect(MusicJSONStore<[MusicTrack]>(url: url).load()?.map(\.id) == ["1"])
+    }
+
+    @Test func aSecondFailureKeepsTheFirstUnreadableCopy() throws {
+        let d = dir(); defer { try? FileManager.default.removeItem(at: d) }
+        let url = d.appendingPathComponent("x.json")
+        let store = MusicJSONStore<[Int]>(url: url)
+        try Data("first".utf8).write(to: url); _ = store.load()
+        try Data("second".utf8).write(to: url); _ = store.load()
+        #expect(try String(contentsOf: url.appendingPathExtension("bad"), encoding: .utf8) == "second")
+        #expect(try String(contentsOf: url.appendingPathExtension("bad").appendingPathExtension("1"), encoding: .utf8) == "first")
+    }
+
+    @Test func unknownEnumValuesDecode() throws {
+        let json = Data(#"{"name":"A","role":"singer","level":"future"}"#.utf8)
+        let c = try JSONDecoder().decode(MusicCredit.self, from: json)
+        #expect(c.level == .track)
+        #expect(try JSONDecoder().decode(MusicRating.self, from: Data("\"meh\"".utf8)) == .none)
+    }
+}

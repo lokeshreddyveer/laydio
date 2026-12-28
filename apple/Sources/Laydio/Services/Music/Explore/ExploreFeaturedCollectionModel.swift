@@ -326,7 +326,10 @@ struct ExploreLiveCollectionLoader: ExploreCollectionLoading {
         async let deezerListsTask = Self.within(40, default: [ExploreCollection]()) { await me.deezerPlaylistCollections(genres: genres) }
         let lists = [genres, languageCollections(), deezerArtistCollections(genres: genres), await lbTask, await audiusTask, await releasesTask, tileCollections(), await spotifyTask, await deezerListsTask, await langTask, await jioTask, await mixesTask]
         let merged = ExploreCollectionCatalog.merged(lists).map(Self.withGenreTags)
-        let all = await Self.within(40, default: merged) { await me.withCovers(merged) }
+        // The cover pass writes each finished cover here as it goes, so when its time limit ends it, what was already found is kept.
+        let found = CoverBox()
+        let finished = await Self.within(40, default: nil as [ExploreCollection]?) { await me.withCovers(merged, into: found) }
+        let all = finished ?? Self.drawable(found.applied(to: merged))
         if all.isEmpty { throw MusicError.network("no source answered") }
         return all
     }
@@ -374,23 +377,50 @@ struct ExploreLiveCollectionLoader: ExploreCollectionLoading {
 
     /// Gives every collection that has no picture of its own the picture of its first item (its content is read once, here, and kept with it so it is not asked for again). A collection that still has none is left out
     /// rather than drawn as an empty tile.
-    func withCovers(_ all: [ExploreCollection]) async -> [ExploreCollection] {
-        let need = all.enumerated().filter { $0.element.artworkURL == nil && $0.element.tile == nil }
-        let resolved: [Int: ExploreCollection] = await withTaskGroup(of: (Int, ExploreCollection?).self) { group in
-            for (i, c) in need {
-                group.addTask {
-                    var c = c
-                    guard let items = try? await self.items(of: c), !items.isEmpty else { return (i, nil) }
-                    var art = Self.firstArt(items)
-                    if art == nil, case .artist(let a)? = items.first { art = await self.deezerArtistPicture(a.name) }
-                    guard let art else { return (i, nil) }
-                    c.artworkURL = art; c.inlineItems = items; c.itemCount = items.count
-                    return (i, c)
-                }
+    static let coverParallelism = 6
+
+    /// Runs `work` over `entries` with at most `limit` running at once and collects what returned a value. Stops starting new work once cancelled.
+    static func boundedResults<E: Sendable, V: Sendable>(_ entries: [E], limit: Int, _ work: @escaping @Sendable (E) async -> (Int, V)?) async -> [Int: V] {
+        await withTaskGroup(of: (Int, V)?.self) { group in
+            var queue = entries.makeIterator()
+            for _ in 0..<max(1, limit) { if let n = queue.next() { group.addTask { await work(n) } } }
+            var out: [Int: V] = [:]
+            for await r in group {
+                if let (k, v) = r { out[k] = v }
+                if !Task.isCancelled, let n = queue.next() { group.addTask { await work(n) } }
             }
-            var out: [Int: ExploreCollection] = [:]
-            for await (i, c) in group { if let c { out[i] = c } }
             return out
+        }
+    }
+
+    /// What can be drawn: a collection with a picture of its own or a tile. Used when the cover pass runs out of time, so nothing is shown without one.
+    static func drawable(_ all: [ExploreCollection]) -> [ExploreCollection] { all.filter { $0.artworkURL != nil || $0.tile != nil } }
+
+    /// Covers found so far by index in the list being worked on; safe to read from the timeout path while the pass is still writing.
+    final class CoverBox: @unchecked Sendable {
+        private let lock = NSLock()
+        private var covers: [Int: ExploreCollection] = [:]
+        func set(_ index: Int, _ collection: ExploreCollection) { lock.lock(); covers[index] = collection; lock.unlock() }
+        /// The list with every found cover in place (collections still without one stay as they were).
+        func applied(to all: [ExploreCollection]) -> [ExploreCollection] {
+            lock.lock(); defer { lock.unlock() }
+            return all.enumerated().map { covers[$0.offset] ?? $0.element }
+        }
+    }
+
+    func withCovers(_ all: [ExploreCollection], into box: CoverBox? = nil) async -> [ExploreCollection] {
+        let need = all.enumerated().filter { $0.element.artworkURL == nil && $0.element.tile == nil }
+        // A few at a time: every collection without a picture reads its whole list, and a hundred at once is a burst the sources and the shared request lane feel.
+        let resolved: [Int: ExploreCollection] = await Self.boundedResults(need, limit: Self.coverParallelism) { entry in
+            let (i, c0) = entry
+            var c = c0
+            guard let items = try? await self.items(of: c), !items.isEmpty else { return nil }
+            var art = Self.firstArt(items)
+            if art == nil, case .artist(let a)? = items.first { art = await self.deezerArtistPicture(a.name) }
+            guard let art else { return nil }
+            c.artworkURL = art; c.inlineItems = items; c.itemCount = items.count
+            box?.set(i, c)
+            return (i, c)
         }
         let needed = Set(need.map(\.offset))
         return all.enumerated().compactMap { i, c in needed.contains(i) ? resolved[i] : c }
@@ -643,14 +673,23 @@ struct ExploreLiveCollectionLoader: ExploreCollectionLoading {
     static let audiusBase = "https://api.audius.co/v1"
 
     /// The genres Audius's own trending songs are in, most common first: read from its answer, not listed here.
-    func audiusGenres() async -> [String] {
-        guard let obj = try? await http.getObject(URL(string: Self.audiusBase + "/tracks/trending")!, query: ["time": "allTime", "limit": "100"]) as? [String: Any] else { return [] }
-        return Self.genreCounts(obj).prefix(10).map(\.key)
+    func audiusGenres() async -> [String] { await Self.audiusGenres(in: audiusAllTimeTrending()) }
+
+    /// The one all-time trending answer both the genres and the moods are read from (asked once per directory build).
+    func audiusAllTimeTrending() async -> [String: Any]? {
+        try? await http.getObject(URL(string: Self.audiusBase + "/tracks/trending")!, query: ["time": "allTime", "limit": "100"]) as? [String: Any]
+    }
+
+    static func audiusGenres(in obj: [String: Any]?) -> [String] {
+        guard let obj else { return [] }
+        return genreCounts(obj).prefix(10).map(\.key)
     }
 
     /// The moods Audius's own songs carry (the `mood` field of its all-time trending songs), most common first: read from its answer, not listed here.
-    func audiusMoods() async -> [String] {
-        guard let obj = try? await http.getObject(URL(string: Self.audiusBase + "/tracks/trending")!, query: ["time": "allTime", "limit": "100"]) as? [String: Any] else { return [] }
+    func audiusMoods() async -> [String] { Self.audiusMoods(in: await audiusAllTimeTrending()) }
+
+    static func audiusMoods(in obj: [String: Any]?) -> [String] {
+        guard let obj else { return [] }
         var counts: [String: Int] = [:]
         for t in obj["data"] as? [[String: Any]] ?? [] { if let m = (t["mood"] as? String)?.trimmingCharacters(in: .whitespaces), !m.isEmpty { counts[m, default: 0] += 1 } }
         return counts.sorted { $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value }.prefix(14).map(\.key)
@@ -667,7 +706,8 @@ struct ExploreLiveCollectionLoader: ExploreCollectionLoading {
     func audiusCollections() async -> [ExploreCollection] {
         let au = AudiusTrendingDiscoveryProvider.id, when = now()
         guard registry.capability(au) != nil else { return [] }
-        let genres = await audiusGenres()
+        let trending = await audiusAllTimeTrending()
+        let genres = Self.audiusGenres(in: trending)
         func make(_ kind: String, _ key: String, _ title: String, _ summary: String, _ category: ExploreCollectionCategory, _ evidence: ExploreCollectionEvidence, types: [DiscoveryContentType], shelf: ExploreCollectionShelf = .trending, ranked: Bool = true) -> ExploreCollection {
             ExploreCollection(id: ExploreCollectionID(provider: au, kind: kind, key: key), title: title, summary: summary, category: category, providerID: au, providerName: "Audius", artworkURL: nil,
                               contentTypes: types, itemCount: nil, updatedAt: nil, retrievedAt: when, languageRaw: nil, externalURL: nil, shelf: shelf, evidence: evidence, isRanked: ranked, listCap: Self.audiusCap, alsoIn: [.independent])
@@ -686,7 +726,7 @@ struct ExploreLiveCollectionLoader: ExploreCollectionLoading {
         for g in genres {
             out.append(make("search-genre", g, Localized.string("Most popular in %@", g), Localized.string("The songs the source's search ranks as most popular in %@, of any age.", g), .genres, .providerChart, types: [.songs], ranked: true))
         }
-        for m in await audiusMoods() {
+        for m in Self.audiusMoods(in: trending) {
             out.append(make("search-mood", m, Localized.string("%@ songs", m), Localized.string("The songs the source's search ranks as most popular with the %@ mood.", m), .moods, .providerChart, types: [.songs], ranked: true))
         }
         out.append(make("underground-songs", "week", Localized.string("Underground trending songs"), Localized.string("Songs by smaller artists that the source marks as trending this week."), .independent, .providerEmerging, types: [.songs]))

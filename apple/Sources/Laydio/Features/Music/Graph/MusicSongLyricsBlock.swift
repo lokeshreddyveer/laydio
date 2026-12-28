@@ -43,7 +43,10 @@ struct MusicSongLyricsBlock: View {
                 content(display, lyrics, t)
             }
             .onAppear { if state == .idle { hub.lyrics.ensureLoaded(t) } }
-            .onChange(of: t.uid) { _, _ in mode = .original; expanded = false; local.reset() }
+            .onChange(of: t.uid) { _, _ in
+                mode = .original; expanded = false; local.reset()
+                if hub.lyrics.loadState(for: t) == .idle { hub.lyrics.ensureLoaded(t) }
+            }
             .onChange(of: shared(t)) { _, _ in mode = .original }
             .onDisappear { local.reset() }
             .modifier(MusicSongTranslationHost(bridge: hub.translationBridge))
@@ -94,7 +97,7 @@ struct MusicSongLyricsBlock: View {
                 }
                 .accessibilityElement(children: .combine)
             }
-            if mode != .original, let status = svc.statusLine(languageName: Locale.current.localizedString(forLanguageCode: svc.targetLanguage) ?? svc.targetLanguage) {
+            if mode != .original, let status = svc.statusLine(languageName: Locale(identifier: Localized.activeCode).localizedString(forLanguageCode: svc.targetLanguage) ?? svc.targetLanguage) {
                 Text(verbatim: status).musicText(.caption).foregroundStyle(ColorTokens.textTertiary)
             }
             HStack(spacing: MusicSpace.xs) {

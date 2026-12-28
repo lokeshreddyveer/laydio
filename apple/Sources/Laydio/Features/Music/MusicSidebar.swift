@@ -86,7 +86,7 @@ private struct MusicAccountDialogs: ViewModifier {
             }
             .alert("YouTube Music", isPresented: Binding(get: { failure != nil }, set: { if !$0 { manager?.errorMessage = nil } })) {
                 Button("OK", role: .cancel) {}.atlas("control.music.accountsOk")
-            } message: { Text(verbatim: failure ?? "") }.atlas("control.music.accountsChooseAChannel")
+            } message: { Text(verbatim: failure ?? "") }.atlas("control.music.accountsChannelError")
     }
 }
 

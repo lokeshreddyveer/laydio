@@ -45,7 +45,7 @@ struct LastFMProvider: MusicScrobbleProvider {
 
     var info: MusicProviderInfo {
         MusicProviderInfo(
-            id: "lastfm", name: "Last.fm", summary: "Records what you play on your own Last.fm profile, using your own API key.",
+            id: "lastfm", name: "Last.fm", summary: "Records what you play on your own Last.fm profile, with your own API key or the one built into the app.",
             requiresSignIn: true,
             privacyNote: "Your API key, secret and session key are kept in this device's Keychain. For each song you finish, its title, artist, album, length and the time you played it are sent to ws.audioscrobbler.com, signed with your secret (the secret itself is never sent). Nothing is sent unless scrobbling is on.",
             homepage: "https://www.last.fm/api")

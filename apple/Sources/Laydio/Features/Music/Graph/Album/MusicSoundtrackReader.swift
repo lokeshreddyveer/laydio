@@ -73,6 +73,7 @@ struct MusicSoundtrackReader: Sendable {
     func boundedMap<T: Sendable, R: Sendable>(_ items: [T], width: Int = MusicSoundtrackLimits.readConcurrency,
                                               _ body: @escaping @Sendable (T) async -> R) async -> [R] {
         var out: [R?] = Array(repeating: nil, count: items.count)
+        var finished = 0
         var next = 0
         await withTaskGroup(of: (Int, R).self) { group in
             func launch() {
@@ -83,10 +84,12 @@ struct MusicSoundtrackReader: Sendable {
             }
             for _ in 0..<max(1, width) { launch() }
             while let (i, r) = await group.next() {
-                out[i] = r
+                out[i] = r; finished += 1
                 if !Task.isCancelled { launch() }
             }
         }
+        // The callers pair results with their inputs by position: a cancelled run with gaps would shift every later result onto the wrong input, so it gives nothing.
+        guard finished == items.count else { return [] }
         return out.compactMap { $0 }
     }
 

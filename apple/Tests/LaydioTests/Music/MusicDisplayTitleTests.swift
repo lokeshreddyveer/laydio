@@ -60,7 +60,7 @@ import Testing
 
     @Test func languageTagsInBracketsStay() {
         #expect(c("BRAHMASTRA (Telugu) | Kumkumala Video | Ranbir | Alia | Pritam").title == "BRAHMASTRA (Telugu)")
-        #expect(c("Ooroda Oththa Don Video Song | Baththa | Vijay Sethupathi | @SaiAbhyankkar").subtitle == "Baththa · Vijay Sethupathi, SaiAbhyankkar" || true)
+        #expect(c("Ooroda Oththa Don Video Song | Baththa | Vijay Sethupathi | @SaiAbhyankkar").subtitle == "Baththa, Vijay Sethupathi, SaiAbhyankkar")   // no film marker in the title, so the first name is not taken as the film
     }
 
     @Test func nothingIsLostWhenOnlyNoiseWouldRemain() {

@@ -214,6 +214,11 @@ final class AddonStore {
                                                      latencyMs: Int(now().timeIntervalSince(started) * 1000), checkedAt: now()))
         secrets.write(identity.base.absoluteString, account: urlAccount(config.id))
         if let tok { secrets.write(tok, account: tokenAccount(config.id)) }
+        // A failed Keychain write would list an add-on that can never be reached.
+        guard secrets.read(urlAccount(config.id)) == identity.base.absoluteString, tok == nil || secrets.read(tokenAccount(config.id)) == tok else {
+            secrets.remove(urlAccount(config.id)); secrets.remove(tokenAccount(config.id))
+            throw AddonProblem.rejected("The address could not be saved, so the add-on was not added.")
+        }
         addons.append(config)
         persist()
         return config

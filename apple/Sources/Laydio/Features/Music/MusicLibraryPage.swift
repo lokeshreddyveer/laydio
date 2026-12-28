@@ -295,7 +295,7 @@ struct MusicLibraryPage: View {
     var sourceCount: Int {
         switch activeTab {
         case .overview: hub.library.liked.count + hub.library.playlists.count + hub.library.savedAlbums.count + hub.library.followedArtists.count + (localTracks?.count ?? 0) + hub.downloads.items.count
-        case .songs: hub.library.liked.count
+        case .songs: hub.library.liked.count + hub.downloads.items.count + (localTracks?.count ?? 0)   // the list joins liked, downloaded and imported songs
         case .albums: derivedAlbums.albums.count
         case .artists: derivedArtists.artists.count
         case .playlists: hub.library.playlists.count

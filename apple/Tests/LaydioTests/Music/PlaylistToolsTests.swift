@@ -181,6 +181,14 @@ private enum PT {
         #expect(run([rule(.album, .contains, "b")]) == ["t2"])
     }
 
+    @Test func anAbsurdNumberInARuleDoesNotCrash() {
+        for v in ["inf", "-inf", "nan", "1e19", "99999999999999999999"] {
+            #expect(run([rule(.plays, .equals, v)]).isEmpty)
+            #expect(run([rule(.year, .equals, v)]).isEmpty)
+        }
+        #expect(run([rule(.plays, .equals, "5.9")]) == ["t1"])
+    }
+
     @Test func numberRulesUsePlaysDatesLengthAndYear() {
         #expect(run([rule(.plays, .atLeast, "3")]) == ["t1"])
         #expect(Set(run([rule(.plays, .equals, "0")])) == ["t3", "t4"])

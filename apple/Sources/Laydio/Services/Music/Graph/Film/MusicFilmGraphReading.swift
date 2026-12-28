@@ -10,6 +10,15 @@ struct MusicFilmSnapshots {
     private var absent: Set<MusicEntityID> = []
     init(store: any MusicGraphStoring) { self.store = store }
 
+    /// Reads every id not held yet in one round trip, so the `get` calls that follow are answered from memory.
+    mutating func prefetch(_ ids: [MusicEntityID]) async {
+        let missing = Array(Set(ids.filter { found[$0] == nil && !absent.contains($0) }))
+        guard missing.count > 1, let got = try? await store.liveEntities(missing) else { return }
+        for id in missing {
+            if let s = got[id] { found[id] = s } else { absent.insert(id) }
+        }
+    }
+
     mutating func get(_ id: MusicEntityID) async -> MusicEntitySnapshot? {
         if let s = found[id] { return s }
         if absent.contains(id) { return nil }

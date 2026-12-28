@@ -87,7 +87,7 @@ private func track(_ id: String, _ title: String = "", artist: String = "Artist"
         #expect(MusicTrackOrdering(encoded: o.encoded) == o)
         #expect(MusicTrackOrdering(encoded: "nonsense") == nil)
         let suite = "music.lists.tests.\(UUID().uuidString)"
-        let d = try #require(UserDefaults(suiteName: suite))
+        let d = try #require(TestDefaults.make(suite))
         defer { d.removePersistentDomain(forName: suite) }
         MusicOrderingMemory.save(o, for: "local:1", defaults: d)
         MusicOrderingMemory.save(MusicTrackOrdering(field: .title), for: "local:2", defaults: d)
@@ -107,7 +107,7 @@ private func track(_ id: String, _ title: String = "", artist: String = "Artist"
         #expect(!c.effective(width: 480).has(.artist) && c.effective(width: 480).has(.duration))
         #expect(c.effective(width: 0) == c)
         let suite = "music.columns.tests.\(UUID().uuidString)"
-        let d = try #require(UserDefaults(suiteName: suite))
+        let d = try #require(TestDefaults.make(suite))
         defer { d.removePersistentDomain(forName: suite) }
         c.save(d)
         #expect(MusicTrackColumns.load(d) == c)
@@ -292,5 +292,36 @@ private func track(_ id: String, _ title: String = "", artist: String = "Artist"
         fail = false
         await list.loadMore()
         #expect(list.items.map(\.id) == ["1", "2"] && !list.loadMoreFailed && !list.hasMore)
+    }
+}
+
+@Suite("Music paged list cancellation") @MainActor struct MusicPagedCancelTests {
+    @Test func aCancelledFirstLoadCanBeStartedAgain() async {
+        var hang = true
+        let list = MusicPagedList<MusicTrack> { _ in
+            if hang { try await Task.sleep(nanoseconds: 60_000_000_000) }
+            return MusicPage(items: [track("1")])
+        }
+        let first = Task { await list.loadIfNeeded() }
+        try? await Task.sleep(nanoseconds: 50_000_000)
+        first.cancel()
+        await first.value
+        hang = false
+        await list.loadIfNeeded()
+        #expect(list.state == .loaded && list.items.count == 1)
+    }
+}
+
+@Suite("Drag payload") struct MusicDragPayloadTests {
+    @Test func aDraggedSongKeepsItsDetails() throws {
+        let t = MusicTrack(id: "9", providerID: "audius", title: "Roja", durationMs: 245_000, artists: [MusicArtistRef(id: "a", name: "Rahman")],
+                           album: MusicAlbumRef(id: "al", title: "Roja"), explicit: false)
+        let data = try #require(MusicDragPayload(.track(t)).encoded())
+        let back = try #require(MusicDragPayload.decode(data))
+        guard case .track(let got) = back.entity else { Issue.record("not a track"); return }
+        #expect(got == t)
+        let old = try #require(try? JSONDecoder().decode(MusicDragPayload.self, from: Data(#"{"kind":"track","providerID":"audius","id":"9","title":"Roja"}"#.utf8)))
+        guard case .track(let bare) = old.entity else { return }
+        #expect(bare.id == "9" && bare.artists.isEmpty)
     }
 }

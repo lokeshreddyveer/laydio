@@ -134,7 +134,11 @@ enum MusicSettingsSearch {
             e("privacy.data", .privacy, "Delete all music data", "Remove likes, playlists, history, downloads and caches.", "Your data", ["wipe", "erase", "reset", "clear history", "telemetry", "tracking", "network", "contacted", "what is sent", "analytics"]),
             e("privacy.changes", .privacy, "Recent source changes", "When a source was switched on or off, and why.", "Your data", ["log", "history", "enabled"]),
             e("privacy.problems", .privacy, "Playback problems", "Why a song did not start.", "Your data", ["error", "log", "failed", "diagnose"]),
-            e("privacy.about", .privacy, "Version", "The version of Laydio.", "About", ["build", "release"])
+            e("privacy.about", .privacy, "Version", "The version and build of Laydio, who made it, and its website.", "About", ["build", "release", "developer", "copyright", "website", "updates", "what's new", "release notes"]),
+            e("privacy.about", .privacy, "Help and support", "The guide, the support page, and drafts for a bug report, a feature request or feedback.", "About", ["contact", "email", "bug", "report", "feature", "feedback", "faq", "guide", "security", "vulnerability"]),
+            e("privacy.about", .privacy, "Legal and licences", "The licence, the notices of included software and the privacy policy.", "About", ["licence", "license", "notices", "third party", "source", "terms", "chromaprint", "privacy policy"]),
+            e("privacy.about", .privacy, "System information", "Versions and a few settings to copy for a support message.", "About", ["diagnostics", "copy", "support", "system"]),
+            e("privacy.data", .privacy, "Reset settings", "Put every setting back to its default. Your library stays.", "Your data", ["defaults", "preferences", "restore"])
         ]
         return out
     }()

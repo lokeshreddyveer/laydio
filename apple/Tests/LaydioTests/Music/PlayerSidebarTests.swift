@@ -2,7 +2,7 @@ import Testing
 import Foundation
 @testable import Laydio
 
-@MainActor @Suite("Round 7: player, queue, lyrics and left sidebar") struct Round7PlayerSidebarTests {
+@MainActor @Suite("Player, queue, lyrics and left sidebar") struct PlayerSidebarTests {
     private func tracks(_ n: Int, prefix: String = "t") -> [MusicTrack] {
         (0..<n).map { MusicTrack(id: "\(prefix)\($0)", providerID: "p", title: "Song \($0)", durationMs: 200_000, artists: [MusicArtistRef(id: "a\($0 % 3)", name: "Artist \($0 % 3)")]) }
     }

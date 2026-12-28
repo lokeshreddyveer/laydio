@@ -91,7 +91,7 @@ actor PodcastFeedStore {
             return feed
         } catch {
             // Offline or the host failed: the last good copy still opens the show. A feed never read before has nothing to fall back to.
-            if let k = known { var k = k; k.used = now(); memory[url] = k; return k.feed }
+            if let k = known { var k = k; k.used = now(); store(url, k); return k.feed }
             throw error
         }
     }
@@ -103,20 +103,33 @@ actor PodcastFeedStore {
 
     // MARK: disk copy
 
-    private struct Meta: Codable { var etag: String?; var lastModified: String?; var saved: Date }
+    private struct Meta: Codable { var etag: String?; var lastModified: String?; var saved: Date; var url: String? }
+
+    /// A fixed-length name from the whole address, so two long addresses that start the same never share a file. (The address is also kept in the
+    /// meta file and checked on read, so even a hash clash only costs a cache miss.)
+    static func fileName(for url: URL) -> String {
+        var a: UInt64 = 0xcbf29ce484222325, b: UInt64 = 0x84222325cbf29ce4
+        for byte in url.absoluteString.utf8 {
+            a = (a ^ UInt64(byte)) &* 0x100000001b3
+            b = (b &+ UInt64(byte)) &* 0x9E3779B97F4A7C15
+            b ^= b >> 29
+        }
+        return String(a, radix: 16, uppercase: false).leftPadded(16) + String(b, radix: 16).leftPadded(16)
+    }
 
     private func file(_ url: URL) -> URL? {
         guard let directory else { return nil }
-        let name = Data(url.absoluteString.utf8).base64EncodedString().replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "+", with: "-").prefix(120)
-        return directory.appendingPathComponent(String(name) + ".xml")
+        return directory.appendingPathComponent(Self.fileName(for: url) + ".xml")
     }
 
     private func diskFeed(_ url: URL) -> Entry? {
-        guard let f = file(url), let data = try? Data(contentsOf: f), let feed = PodcastParser.parse(data) else { return nil }
+        guard let f = file(url) else { return nil }
         let meta = (try? Data(contentsOf: f.appendingPathExtension("json"))).flatMap { try? JSONDecoder().decode(Meta.self, from: $0) }
+        // A copy written for another address (or without one recorded) is not this feed's.
+        guard meta?.url == url.absoluteString, let data = try? Data(contentsOf: f), let feed = PodcastParser.parse(data) else { return nil }
         // A disk copy is never "fresh": it is only a fallback and a set of validators, so the next read still asks the network.
         let e = Entry(feed: feed, etag: meta?.etag, lastModified: meta?.lastModified, checked: .distantPast, used: now())
-        memory[url] = e
+        store(url, e)
         return e
     }
 
@@ -128,7 +141,7 @@ actor PodcastFeedStore {
             var d = directory; var v = URLResourceValues(); v.isExcludedFromBackup = true; try? d.setResourceValues(v)
         }
         try? data.write(to: f, options: .atomic)
-        try? JSONEncoder().encode(Meta(etag: etag, lastModified: lastModified, saved: now())).write(to: f.appendingPathExtension("json"), options: .atomic)
+        try? JSONEncoder().encode(Meta(etag: etag, lastModified: lastModified, saved: now(), url: url.absoluteString)).write(to: f.appendingPathExtension("json"), options: .atomic)
         trimDisk(directory)
     }
 
@@ -141,4 +154,8 @@ actor PodcastFeedStore {
         let dated = feeds.map { ($0, (try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast) }.sorted { $0.1 > $1.1 }
         for (u, _) in dated.dropFirst(Self.diskLimit) { try? fm.removeItem(at: u); try? fm.removeItem(at: u.appendingPathExtension("json")) }
     }
+}
+
+private extension String {
+    func leftPadded(_ n: Int) -> String { count >= n ? self : String(repeating: "0", count: n - count) + self }
 }

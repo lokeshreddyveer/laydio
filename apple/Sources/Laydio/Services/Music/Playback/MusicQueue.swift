@@ -685,6 +685,22 @@ struct MusicQueue: Sendable {
         return gone.count
     }
 
+    /// Local files that were renamed: rows that hold the old song now hold the same file under its new name. True when a row changed.
+    mutating func follow(_ moves: [String: MusicTrack]) -> Bool { replaceTracks { moves[$0.uid] } }
+
+    /// Swaps in a new version of every row's song that `replacement` has one for. Reaches the order shuffle was turned on from and the queue left behind by a context switch too, so none of them brings the old version back. True when a row changed.
+    mutating func replaceTracks(_ replacement: (MusicTrack) -> MusicTrack?) -> Bool {
+        var changed = false
+        func swap(_ rows: inout [Entry]) { for i in rows.indices { if let t = replacement(rows[i].track) { rows[i].track = t; changed = true } } }
+        swap(&entries)
+        if preShuffle != nil { swap(&preShuffle!) }
+        if previousContext != nil {
+            swap(&previousContext!.rows)
+            if previousContext!.preShuffle != nil { swap(&previousContext!.preShuffle!) }
+        }
+        return changed
+    }
+
     /// Empties the queue, or keeps only the playing track.
     mutating func clear(keepCurrent: Bool) {
         if keepCurrent, var c = current { c.queued = false; c.queuedEnd = false; entries = [c] }

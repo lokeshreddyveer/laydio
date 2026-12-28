@@ -31,7 +31,7 @@ import Testing
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
         let suite = "album.r7.\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
+        let defaults = try #require(TestDefaults.make(suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let hub = MusicHub(directory: root, defaults: defaults)
         let before = hub.nav.top
@@ -60,7 +60,7 @@ import Testing
 
     @MainActor @Test func aSwitchedOffMetadataSourceIsNotReturned() {
         let suite = "album.r7.reg.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite) ?? .standard
+        let defaults = TestDefaults.make(suite) ?? .standard
         defer { defaults.removePersistentDomain(forName: suite) }
         let reg = MusicRegistry(defaults: defaults)
         MusicBuiltIns.register(into: reg)
@@ -163,5 +163,31 @@ import Testing
         #expect(MusicAlbumPageLogic.fullDate("2023-03-24T00:00:00Z") != nil)
         #expect(MusicAlbumPageLogic.fullDate("2023-03") == nil)
         #expect(MusicAlbumPageLogic.fullDate("2023") == nil)
+    }
+}
+
+struct BoundedMapCancellationTests {
+    @Test func aCancelledRunGivesNothingInsteadOfShiftedResults() async {
+        let (s, dir) = GraphTestSupport.makeStore(); defer { GraphTestSupport.cleanup(dir) }
+        let reader = MusicSoundtrackReader(s)
+        let items = Array(0..<40)
+        let task = Task { await reader.boundedMap(items, width: 2) { (i: Int) -> Int in try? await Task.sleep(for: .milliseconds(20)); return i } }
+        try? await Task.sleep(for: .milliseconds(30))
+        task.cancel()
+        let out = await task.value
+        #expect(out.isEmpty || out == items, "every result sits at its own input's place, or there are none")
+    }
+
+    @Test func aFinishedRunKeepsTheInputOrder() async {
+        let (s, dir) = GraphTestSupport.makeStore(); defer { GraphTestSupport.cleanup(dir) }
+        let out = await MusicSoundtrackReader(s).boundedMap(Array(0..<10), width: 3) { (i: Int) -> Int in i * 2 }
+        #expect(out == Array(0..<10).map { $0 * 2 })
+    }
+}
+
+struct PlaylistFileLimitTests {
+    @Test func theSizeLimitIsKept() {
+        #expect(MusicPlaylistFileLimit.accepts(size: 1_000))
+        #expect(!MusicPlaylistFileLimit.accepts(size: 25_000_000))
     }
 }

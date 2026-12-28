@@ -93,6 +93,18 @@ import Foundation
         #expect(await calls.value == 2)
     }
 
+    @Test func clearingForgetsTheStoredPagesOnDiskToo() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("catalogue-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let cache = ExploreCatalogueCache(file: file)
+        let loader = cache.loader(over: { @Sendable _, _ in self.page("A") })
+        _ = try await loader(ExploreCatalogueQuery(genre: "rock"), .albums)
+        #expect(await cache.count == 1 && FileManager.default.fileExists(atPath: file.path))
+        await cache.clear()
+        #expect(await cache.count == 0)
+        #expect(await ExploreCatalogueCache(file: file).count == 0, "a restart finds nothing kept")
+    }
+
     @Test func twoAsksAtOnceShareOneRequest() async throws {
         let cache = ExploreCatalogueCache(file: nil)
         let calls = Counter()

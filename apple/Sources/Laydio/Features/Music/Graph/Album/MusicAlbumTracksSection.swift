@@ -112,35 +112,51 @@ struct MusicAlbumTracksSection: View {
     // MARK: toolbar
 
     private var toolbar: some View {
-        HStack(spacing: MusicSpace.xs) {
-            HStack(spacing: MusicSpace.xxs) {
-                Image(systemName: "magnifyingglass").font(MusicTokens.iconSmall).foregroundStyle(ColorTokens.textTertiary).accessibilityHidden(true)
-                TextField(Localized.string("Search this album"), text: $query).textFieldStyle(.plain).atlas("control.music.albumTrackSearch")
-            }
-            .padding(.horizontal, MusicSpace.xs).frame(minHeight: MusicTokens.hitTarget)
-            .background(ColorTokens.elevated, in: RoundedRectangle(cornerRadius: MusicCorner.control, style: .continuous))
-            Menu {
-                ForEach(MusicAlbumTrackView.Sort.allCases, id: \.self) { s in
-                    Button { sort = s } label: { if sort == s { Label(sortTitle(s), systemImage: "checkmark") } else { Text(verbatim: sortTitle(s)) } }.atlas("control.music.albumTrackSort")
-                }
-                Divider()
-                ForEach(MusicAlbumTrackView.Filter.allCases, id: \.self) { f in
-                    Button { filter = f } label: { if filter == f { Label(filterTitle(f), systemImage: "checkmark") } else { Text(verbatim: filterTitle(f)) } }.atlas("control.music.albumTrackFilter")
-                }
-            } label: { Label(Localized.string("Sort and filter"), systemImage: "arrow.up.arrow.down") }
-            .menuStyle(.button).musicButton(.secondary, size: .compact).fixedSize()
-            .accessibilityLabel(Localized.string("Sort and filter")).atlas("control.music.albumTrackSortMenu")
-            if !savedUIDs.isEmpty {
-                Button { hub.play(page.tracks.filter { savedUIDs.contains($0.uid) }, at: 0, sourceName: Localized.string("Your Library")) } label: { Label(Localized.string("Play Saved Tracks"), systemImage: "play.circle") }
-                    .musicButton(.secondary, size: .compact).fixedSize()
-                    .help(Localized.string("%1$@ of %2$@ songs are in your library", savedUIDs.count.formatted(), page.tracks.count.formatted())).atlas("control.music.albumPlaySaved")
-            }
-            modesMenu
-            Button { selecting.toggle(); if !selecting { selected = [] } } label: {
-                Label(selecting ? Localized.string("Done") : Localized.string("Select"), systemImage: selecting ? "checkmark.circle.fill" : "checkmark.circle")
-            }
-            .musicButton(.secondary, size: .compact).fixedSize().disabled(page.tracks.isEmpty).atlas("control.music.albumSelectToggle")
+        #if os(iOS)
+        // On a phone the search field has a row of its own and the buttons wrap under it.
+        VStack(alignment: .leading, spacing: MusicSpace.xs) {
+            searchField
+            MusicGraphFlowLayout(spacing: MusicSpace.xs, centered: true) { toolbarActions }
         }
+        #else
+        HStack(spacing: MusicSpace.xs) {
+            searchField
+            toolbarActions
+        }
+        #endif
+    }
+
+    private var searchField: some View {
+        HStack(spacing: MusicSpace.xxs) {
+            Image(systemName: "magnifyingglass").font(MusicTokens.iconSmall).foregroundStyle(ColorTokens.textTertiary).accessibilityHidden(true)
+            TextField(Localized.string("Search this album"), text: $query).textFieldStyle(.plain).atlas("control.music.albumTrackSearch")
+        }
+        .padding(.horizontal, MusicSpace.xs).frame(minHeight: MusicTokens.hitTarget)
+        .background(ColorTokens.elevated, in: RoundedRectangle(cornerRadius: MusicCorner.control, style: .continuous))
+    }
+
+    @ViewBuilder private var toolbarActions: some View {
+        Menu {
+            ForEach(MusicAlbumTrackView.Sort.allCases, id: \.self) { s in
+                Button { sort = s } label: { if sort == s { Label(sortTitle(s), systemImage: "checkmark") } else { Text(verbatim: sortTitle(s)) } }.atlas("control.music.albumTrackSort")
+            }
+            Divider()
+            ForEach(MusicAlbumTrackView.Filter.allCases, id: \.self) { f in
+                Button { filter = f } label: { if filter == f { Label(filterTitle(f), systemImage: "checkmark") } else { Text(verbatim: filterTitle(f)) } }.atlas("control.music.albumTrackFilter")
+            }
+        } label: { Label(Localized.string("Sort and filter"), systemImage: "arrow.up.arrow.down") }
+        .menuStyle(.button).musicButton(.secondary, size: .compact).fixedSize()
+        .accessibilityLabel(Localized.string("Sort and filter")).atlas("control.music.albumTrackSortMenu")
+        if !savedUIDs.isEmpty {
+            Button { hub.play(page.tracks.filter { savedUIDs.contains($0.uid) }, at: 0, sourceName: Localized.string("Your Library")) } label: { Label(Localized.string("Play Saved Tracks"), systemImage: "play.circle") }
+                .musicButton(.secondary, size: .compact).fixedSize()
+                .help(Localized.string("%1$@ of %2$@ songs are in your library", savedUIDs.count.formatted(), page.tracks.count.formatted())).atlas("control.music.albumPlaySaved")
+        }
+        modesMenu
+        Button { selecting.toggle(); if !selecting { selected = [] } } label: {
+            Label(selecting ? Localized.string("Done") : Localized.string("Select"), systemImage: selecting ? "checkmark.circle.fill" : "checkmark.circle")
+        }
+        .musicButton(.secondary, size: .compact).fixedSize().disabled(page.tracks.isEmpty).atlas("control.music.albumSelectToggle")
     }
 
     // MARK: selection
@@ -164,9 +180,21 @@ struct MusicAlbumTracksSection: View {
     private var selectedTracks: [MusicTrack] { page.tracks.filter { selected.contains($0.uid) } }
 
     private var selectionBar: some View {
-        HStack(spacing: MusicSpace.xs) {
+        #if os(iOS)
+        // On a phone the buttons do not fit in one row: they wrap under the count.
+        MusicGraphFlowLayout(spacing: MusicSpace.xs, centered: false) { selectionContents }
+            .padding(.horizontal, MusicSpace.xs)
+        #else
+        HStack(spacing: MusicSpace.xs) { selectionContents }
+            .padding(.horizontal, MusicSpace.xs)
+        #endif
+    }
+
+    @ViewBuilder private var selectionContents: some View {
             Text(verbatim: Localized.plural(selected.count, one: "%@ song selected", other: "%@ songs selected")).musicText(.secondary).foregroundStyle(ColorTokens.textSecondary)
+            #if !os(iOS)
             Spacer()
+            #endif
             Button(!visibleUIDs.isEmpty && visibleUIDs.isSubset(of: selected) ? Localized.string("Clear selection") : Localized.string("Select all")) {
                 selected = visibleUIDs.isSubset(of: selected) ? [] : selected.union(visibleUIDs)
             }
@@ -190,8 +218,6 @@ struct MusicAlbumTracksSection: View {
             .musicButton(.secondary, size: .compact).disabled(selected.isEmpty).atlas("control.music.albumSelectLike")
             Button(Localized.string("Add to playlist"), systemImage: "music.note.list") { MusicChromeState.shared.addToPlaylist = selectedTracks }
                 .musicButton(.secondary, size: .compact).disabled(selected.isEmpty).atlas("control.music.albumSelectPlaylist")
-        }
-        .padding(.horizontal, MusicSpace.xs)
     }
 
     private func sortTitle(_ s: MusicAlbumTrackView.Sort) -> String {

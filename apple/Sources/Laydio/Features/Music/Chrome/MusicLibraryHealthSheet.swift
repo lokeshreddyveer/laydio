@@ -137,10 +137,12 @@ struct MusicLibraryHealthSheet: View {
         task = Task { @MainActor in
             let index = await LocalLibraryStore.shared.currentIndex()
             let art = LocalLibraryStore.shared.artworkDirectory
-            let result = await Task.detached(priority: .utility) {
+            // Stop cancels this task, but a detached task is not its child: the cancel has to be passed on by hand.
+            let work = Task.detached(priority: .utility) {
                 await MusicLibraryHealth.run(entries: index.entries, artworkDirectory: art, deep: deepNow, manifest: .shared,
                                              progress: { p in Task { @MainActor in progress = p } }, isCancelled: { Task.isCancelled })
-            }.value
+            }
+            let result = await withTaskCancellationHandler { await work.value } onCancel: { work.cancel() }
             findings = result; running = false; ran = true
         }
     }
@@ -221,11 +223,19 @@ struct MusicLibraryHealthSheet: View {
         Task { @MainActor in
             var done = 0
             let fm = FileManager.default
+            let folders = await LocalLibraryStore.shared.folderPaths()
+            // Written first and kept until every store has followed: a quit in the middle of the moves or the rescan after them loses nothing. A move that never happens is dropped at the next look (its old file is still there).
+            for m in moves {
+                let root = folders.first { m.from.hasPrefix($0 + "/") } ?? (m.from as NSString).deletingLastPathComponent
+                hub.pendingMoves.add(old: MusicStatsRules.localProviderID + ":" + LocalLibraryIndex.trackID(path: m.from), from: m.from, to: m.to, root: root)
+            }
+            hub.pendingMoves.flush()
             for m in moves {
                 guard MusicCollectionSafety.verdict(for: m.from) == .allowed, fm.fileExists(atPath: m.from), !fm.fileExists(atPath: m.to) else { continue }
                 do {
                     try fm.createDirectory(atPath: (m.to as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
                     try fm.moveItem(atPath: m.from, toPath: m.to)
+                    hub.pendingMoves.markMoved(MusicStatsRules.localProviderID + ":" + LocalLibraryIndex.trackID(path: m.from))
                     _ = MusicChangeJournal.shared.noteRename(from: m.from, to: m.to)
                     done += 1
                 } catch { continue }
@@ -233,7 +243,7 @@ struct MusicLibraryHealthSheet: View {
             note = Localized.plural(done, one: "Renamed %@ file. Scanning your folders again…", other: "Renamed %@ files. Scanning your folders again…")
             plan = nil
             records = MusicChangeJournal.shared.all
-            await LocalLibraryStore.shared.scan(thorough: true)
+            await hub.followRenamedFiles()
         }
     }
 
@@ -270,7 +280,17 @@ struct MusicLibraryHealthSheet: View {
         let ok = MusicChangeJournal.shared.undo(r.id)
         note = ok ? Localized.string("Put the file back as it was.") : Localized.string("This change cannot be undone any more.")
         records = MusicChangeJournal.shared.all
-        if ok { Task { await LocalLibraryStore.shared.scan(thorough: true) } }
+        guard ok else { return }
+        Task { @MainActor in
+            await LocalLibraryStore.shared.scan(thorough: true)
+            guard r.kind == .rename else { return }
+            // The file is back where it was: the likes and playlists that followed it forward follow it back.
+            let index = await LocalLibraryStore.shared.currentIndex()
+            guard let e = index.entries.first(where: { $0.path == r.oldPath }) else { return }
+            let old = MusicStatsRules.localProviderID + ":" + LocalLibraryIndex.trackID(path: r.path)
+            let back = LocalFilesProvider().track(e)
+            await hub.applyFileMoves([old: back])
+        }
     }
 
     // MARK: locks

@@ -104,14 +104,31 @@ final class PodcastPlayer {
     @ObservationIgnored var now: () -> Date = { Date() }
     @ObservationIgnored private var lastSave: TimeInterval = 0
     @ObservationIgnored private var ticker: Task<Void, Never>?
+    @ObservationIgnored private let ticks: Bool
+    /// Whether the half-second ticker is running (tests): it exists only while an episode is loaded.
+    var isTicking: Bool { ticker != nil }
 
     init(library: PodcastLibrary, engine: PodcastAudioEngine? = nil, autoTick: Bool = true) {
         self.library = library
+        self.ticks = autoTick
         self.engine = engine ?? AVPodcastEngine()
         self.engine.onEnded = { [weak self] in self?.ended() }
         self.engine.onFailed = { [weak self] in self?.playbackFailed() }
-        if autoTick { ticker = Task { [weak self] in while !Task.isCancelled { try? await Task.sleep(nanoseconds: 500_000_000); self?.tick() } } }
     }
+    deinit { ticker?.cancel() }
+
+    /// The position and sleep-timer ticker runs only while an episode is loaded; an app that never played anything does not wake up twice a second.
+    private func startTicker() {
+        guard ticks, ticker == nil else { return }
+        ticker = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                guard let self else { return }
+                self.tick()
+            }
+        }
+    }
+    private func stopTicker() { ticker?.cancel(); ticker = nil }
 
     // MARK: playing
 
@@ -121,6 +138,7 @@ final class PodcastPlayer {
         claimAudio()
         if fromStart { library.restart(ref) }
         current = ref; position = fromStart ? 0 : library.startPosition(ref); duration = ref.duration ?? 0
+        startTicker()
         speed = library.speed(for: ref.feedURL)
         chapters = []; transcript = []; failed = false
         let local = localFile(ref)
@@ -144,6 +162,7 @@ final class PodcastPlayer {
 
     func close() {
         saveNow(); engine.stop(); releaseAudio()
+        stopTicker()
         current = nil; isPlaying = false; position = 0; duration = 0; panelOpen = false; chapters = []; transcript = []; sleep = .off; sleepDeadline = nil
         failed = false; isOffline = false
     }
@@ -212,8 +231,9 @@ final class PodcastPlayer {
     func ended() {
         guard let c = current else { return }
         library.markPlayed(c, true)
-        if sleep == .endOfEpisode { sleep = .off; isPlaying = false; engine.pause(); position = 0; return }
-        if let n = library.popQueue() ?? (library.continuesShow ? followOn(c) : nil) { play(n) } else { isPlaying = false; position = 0 }
+        // Nothing follows: the engine goes back to the start too, so a later Play starts the episode instead of resuming at its end.
+        if sleep == .endOfEpisode { sleep = .off; isPlaying = false; engine.pause(); position = 0; engine.seek(to: 0); return }
+        if let n = library.popQueue() ?? (library.continuesShow ? followOn(c) : nil) { play(n) } else { isPlaying = false; position = 0; engine.seek(to: 0) }
     }
 
     /// The episode's audio failed: stop where it was, keep the place, and say so (no silent move to anything else).

@@ -20,7 +20,7 @@ struct MusicTrackContextLine: View {
             if let c = context, !c.isEmpty { parts(c) } else { fallback }
         }
         .font(Typography.caption).lineLimit(1)
-        .frame(height: MusicCardGeometry.subtitleLineHeight, alignment: .leading)
+        .frame(minHeight: MusicCardGeometry.subtitleLineHeight, alignment: .leading)
         .task(id: track.uid + "|\(rt.revision)") { context = await rt.context(for: track) }
     }
 

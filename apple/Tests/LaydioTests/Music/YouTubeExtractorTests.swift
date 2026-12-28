@@ -62,5 +62,5 @@ import Testing
         #expect(YouTubePlayability.unavailable(.removed).verdict == .removed)
         #expect(YouTubePlayability.botCheck.isRetryable && !YouTubePlayability.unavailable(.removed).isRetryable)
     }
-    // Laydio: the entry-point discovery, attestation, UMP and streaming-request tests are gone with the components they tested (see MIGRATION.md).
+    // Laydio: the entry-point discovery, attestation, UMP and streaming-request tests are gone with the components they tested.
 }

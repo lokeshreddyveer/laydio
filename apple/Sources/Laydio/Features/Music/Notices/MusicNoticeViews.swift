@@ -34,7 +34,7 @@ struct MusicActivitySheet: View {
                 } else {
                     List {
                         ForEach(groups, id: \.day) { g in
-                            Section(g.day.formatted(.relative(presentation: .named, unitsStyle: .wide)).capitalized) {
+                            Section(MusicNoticeDay.title(g.day)) {
                                 ForEach(g.items) { n in
                                     Button { hub.notices.open(n.id); if n.link != nil { dismiss() } } label: { MusicNoticeRow(notice: n) }
                                         .buttonStyle(.plain)
@@ -101,8 +101,8 @@ struct MusicNoticeSettingsGroup: View {
                 MusicToggleRow(title: "Show when the app is closed", detail: "Send a system notification when Laydio is not open. Off keeps everything in Activity.", isOn: bind(\.systemBanners))
                 MusicToggleRow(title: "Quiet hours", detail: "No notices between the times below, except a sleep timer ending.", isOn: bind(\.quietHours))
                 if prefs.quietHours {
-                    MusicSettingsRow(title: "From", atlas: nil, detail: nil, info: nil) { hourPicker(\.quietStart) }
-                    MusicSettingsRow(title: "Until", atlas: nil, detail: nil, info: nil) { hourPicker(\.quietEnd) }
+                    MusicSettingsRow(title: "From", atlas: nil, detail: nil, info: nil) { hourPicker(\.quietStart, label: "From") }
+                    MusicSettingsRow(title: "Until", atlas: nil, detail: nil, info: nil) { hourPicker(\.quietEnd, label: "Until") }
                 }
                 if status == .notDetermined { MusicButtonRow(title: "Allow notifications", button: "Allow") { Task { status = await NotificationPermission.request() } } }
                 if status == .authorized { MusicButtonRow(title: "Send a test", button: "Send") { hub.notices.sendTest() } }
@@ -124,9 +124,18 @@ struct MusicNoticeSettingsGroup: View {
         Binding(get: { prefs[keyPath: k] }, set: { var p = prefs; p[keyPath: k] = $0; prefs = p; hub.notices.setPrefs(p) })
     }
 
-    private func hourPicker(_ k: WritableKeyPath<MusicNoticePrefs, Int>) -> some View {
-        Picker("", selection: Binding(get: { prefs[keyPath: k] }, set: { var p = prefs; p[keyPath: k] = $0; prefs = p; hub.notices.setPrefs(p) })) {
+    private func hourPicker(_ k: WritableKeyPath<MusicNoticePrefs, Int>, label: String) -> some View {
+        Picker(Localized.string(label), selection: Binding(get: { prefs[keyPath: k] }, set: { var p = prefs; p[keyPath: k] = $0; prefs = p; hub.notices.setPrefs(p) })) {
             ForEach(0..<24, id: \.self) { h in Text(verbatim: String(format: "%02d:00", h)).tag(h) }
         }.labelsHidden().fixedSize()
+    }
+}
+
+/// The heading of one day in the Activity inbox.
+enum MusicNoticeDay {
+    static func title(_ day: Date, now: Date = Date(), calendar: Calendar = .current) -> String {
+        if calendar.isDate(day, inSameDayAs: now) { return Localized.string("Today") }
+        if let y = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(day, inSameDayAs: y) { return Localized.string("Yesterday") }
+        return day.formatted(date: .abbreviated, time: .omitted)
     }
 }

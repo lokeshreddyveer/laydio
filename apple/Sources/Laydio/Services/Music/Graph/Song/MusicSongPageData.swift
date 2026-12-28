@@ -3,6 +3,11 @@ import Foundation
 /// How a part that is not a graph section (provider suggestions, the source search) is doing.
 enum MusicSongLoad: Equatable, Sendable { case idle, loading, loaded }
 
+extension MusicSongLoad {
+    /// A copy search may start from the beginning, and again after one that ended with nothing; never while one is running.
+    func canSearchCopies(foundNothing: Bool) -> Bool { self == .idle || (self == .loaded && foundNothing) }
+}
+
 /// Everything the song page draws, derived from the section states in one pure place: the items of each block, which blocks show and in which state,
 /// and what is left out because another block already shows it (a version is not also a "related song"). Foundation-only, so the rules are tested
 /// without any view.

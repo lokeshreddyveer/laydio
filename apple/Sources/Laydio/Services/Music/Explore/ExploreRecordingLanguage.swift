@@ -283,6 +283,9 @@ actor ExploreLanguageVerifier {
 
     var count: Int { cache.count }
 
+    /// Forgets all the evidence, in memory and on disk.
+    func clear() { cache = [:]; failedUntil = [:]; unsaved = 1; flush() }
+
     func flush() {
         guard unsaved > 0, let file else { unsaved = 0; return }
         unsaved = 0

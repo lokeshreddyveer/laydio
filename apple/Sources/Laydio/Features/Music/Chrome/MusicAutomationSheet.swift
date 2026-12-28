@@ -61,7 +61,7 @@ struct MusicAutomationSheet: View {
 
     private func commandPicker(_ call: Binding<MusicCommandCall>, id: String) -> some View {
         HStack(spacing: MusicSpace.xs) {
-            Picker("", selection: Binding(get: { call.wrappedValue.name }, set: { call.wrappedValue.name = $0 })) {
+            Picker(Localized.string("Command"), selection: Binding(get: { call.wrappedValue.name }, set: { call.wrappedValue.name = $0 })) {
                 ForEach(commands, id: \.rawValue) { Text($0.title).tag($0.rawValue) }
             }.labelsHidden().fixedSize().atlas("control.music.automationCommand")
             if call.wrappedValue.command?.takesArgument == true {
@@ -88,9 +88,9 @@ struct MusicAutomationSheet: View {
                 MusicSheetCard {
                     VStack(alignment: .leading, spacing: MusicSpace.xs) {
                         HStack {
-                            Toggle("", isOn: $s.enabled).labelsHidden().toggleStyle(.switch).atlas("control.music.automationEnabled")
+                            Toggle(Localized.string("Turned on"), isOn: $s.enabled).labelsHidden().toggleStyle(.switch).atlas("control.music.automationEnabled")
                             Text(verbatim: s.kind == .play ? Localized.string("Play") : (s.kind == .alarm ? Localized.string("Alarm") : Localized.string("Stop"))).font(Typography.bodyMedium)
-                            DatePicker("", selection: Binding(get: { Calendar.current.date(from: DateComponents(hour: s.hour, minute: s.minute)) ?? Date() },
+                            DatePicker(Localized.string("Time"), selection: Binding(get: { Calendar.current.date(from: DateComponents(hour: s.hour, minute: s.minute)) ?? Date() },
                                                               set: { let c = Calendar.current.dateComponents([.hour, .minute], from: $0); s.hour = c.hour ?? 0; s.minute = c.minute ?? 0 }), displayedComponents: .hourAndMinute)
                                 .labelsHidden().atlas("control.music.automationTime")
                             Spacer()
@@ -101,12 +101,17 @@ struct MusicAutomationSheet: View {
                                 let day = i + 1, on = s.weekdays.isEmpty || s.weekdays.contains(day)
                                 Button { if s.weekdays.isEmpty { s.weekdays = Set(1...7).subtracting([day]) } else if s.weekdays.contains(day) { s.weekdays.remove(day) } else { s.weekdays.insert(day) }; if s.weekdays.count == 7 { s.weekdays = [] } } label: {
                                     Text(verbatim: sym).font(.laydio(11, weight: .semibold)).frame(width: 24, height: 24).background(Circle().fill(on ? accent.opacity(0.25) : ColorTokens.surface))
-                                }.buttonStyle(.plain).atlas("control.music.automationDay")
+                                }.buttonStyle(.plain)
+                                    .accessibilityLabel(Calendar.current.weekdaySymbols[i]).accessibilityAddTraits(on ? .isSelected : [])
+                                    .atlas("control.music.automationDay")
                             }
                         }
                         if s.kind != .stop { commandPicker($s.call, id: s.id.uuidString) }
                         if s.kind == .alarm {
                             Stepper(Localized.string("Fade in over %@ seconds", String(s.fadeSeconds)), value: $s.fadeSeconds, in: 10...600, step: 10).font(Typography.caption).atlas("control.music.automationFade")
+                            Stepper(Localized.string("Alarm volume %@ percent", String(Int((MusicScheduleRules.alarmLevel(s) * 100).rounded()))),
+                                    value: Binding(get: { Int((MusicScheduleRules.alarmLevel(s) * 100).rounded()) }, set: { s.alarmLevel = Double($0) / 100 }),
+                                    in: 10...100, step: 5).font(Typography.caption).atlas("control.music.automationAlarmVolume")
                         }
                     }
                 }
@@ -136,7 +141,7 @@ struct MusicAutomationSheet: View {
                 MusicSheetCard {
                     VStack(alignment: .leading, spacing: MusicSpace.xs) {
                         HStack {
-                            Toggle("", isOn: $r.enabled).labelsHidden().toggleStyle(.switch).atlas("control.music.automationRuleEnabled")
+                            Toggle(Localized.string("Turned on"), isOn: $r.enabled).labelsHidden().toggleStyle(.switch).atlas("control.music.automationRuleEnabled")
                             TextField(Localized.string("Part of the output's name, such as AirPods"), text: $r.match).textFieldStyle(.roundedBorder).atlas("control.music.automationRuleMatch")
                             Button { scheduler.config.rules.removeAll { $0.id == r.id } } label: { Image(systemName: "trash") }.buttonStyle(.plain).accessibilityLabel(Localized.string("Delete")).atlas("control.music.automationRuleDelete")
                         }
@@ -156,9 +161,9 @@ struct MusicAutomationSheet: View {
             ForEach($scheduler.config.triggers) { $t in
                 MusicSheetCard {
                     HStack {
-                        Toggle("", isOn: $t.enabled).labelsHidden().toggleStyle(.switch).atlas("control.music.automationTriggerEnabled")
+                        Toggle(Localized.string("Turned on"), isOn: $t.enabled).labelsHidden().toggleStyle(.switch).atlas("control.music.automationTriggerEnabled")
                         Text(Localized.string("When")).font(Typography.caption)
-                        Picker("", selection: $t.event) { ForEach(MusicTrigger.Event.allCases, id: \.self) { Text($0.title).tag($0) } }.labelsHidden().fixedSize().atlas("control.music.automationEvent")
+                        Picker(Localized.string("When"), selection: $t.event) { ForEach(MusicTrigger.Event.allCases, id: \.self) { Text($0.title).tag($0) } }.labelsHidden().fixedSize().atlas("control.music.automationEvent")
                         Text(Localized.string("do")).font(Typography.caption)
                         commandPicker($t.call, id: t.id.uuidString)
                         Spacer()

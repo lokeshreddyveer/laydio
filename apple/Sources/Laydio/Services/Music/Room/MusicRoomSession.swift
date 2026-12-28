@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import CryptoKit
 
 // Listen Together, as the screens see it. One session is either idle, hosting a room or following one. Nothing runs until the person
 // starts a room or joins one, and everything stops when they leave. Every device plays its own audio; only timing information travels.
@@ -139,9 +140,11 @@ final class MusicRoomSession {
             errorMessage = "Enter the 6-digit code shown on the host's screen."
             return
         }
+        guard room.speaks(MusicRoomLimits.version) else { errorMessage = MusicRoomError.unsupportedVersion.message; return }
         errorMessage = nil
         resetFollowing()
-        let g = MusicRoomGuest(deviceID: identity.deviceID, name: deviceName, uptime: uptime)
+        let g = MusicRoomGuest(deviceID: identity.deviceID, name: deviceName, proof: { [identity] binding, hostID in identity.joinProof(binding: binding, hostID: hostID) }, uptime: uptime)
+        g.expectedHostID = room.id
         wire(g)
         guest = g
         role = .guest
@@ -381,17 +384,34 @@ final class MusicRoomSession {
 final class MusicRoomIdentity {
     private let store: any MusicRemoteSecretStore
     private var cached: String?
-    private static let account = "room-device-id"
+    private static let account = "room-identity-key"
+    private var key: Curve25519.Signing.PrivateKey?
 
     init(store: any MusicRemoteSecretStore) { self.store = store }
 
+    /// The key this device proves itself with in rooms, made once and kept in the Keychain.
+    private var signingKey: Curve25519.Signing.PrivateKey {
+        if let key { return key }
+        if let d = store.read(Self.account), let k = try? Curve25519.Signing.PrivateKey(rawRepresentation: d) { key = k; return k }
+        let k = Curve25519.Signing.PrivateKey()
+        store.write(Self.account, k.rawRepresentation)
+        key = k
+        return k
+    }
+
+    /// Made from the public key (see `MusicRoomHandshake.deviceID(forKey:)`), so it cannot be claimed by anyone else.
     var deviceID: String {
         if let cached { return cached }
-        if let d = store.read(Self.account), let s = String(data: d, encoding: .utf8), !s.isEmpty { cached = s; return s }
-        let id = UUID().uuidString
-        store.write(Self.account, Data(id.utf8))
+        let id = MusicRoomHandshake.deviceID(forKey: signingKey.publicKey.rawRepresentation)
         cached = id
         return id
+    }
+
+    /// The join proof for one run of the handshake: the public key and a signature over it.
+    func joinProof(binding: Data, hostID: String) -> (key: Data, sig: Data)? {
+        let k = signingKey
+        guard let sig = try? k.signature(for: MusicRoomHandshake.joinPayload(binding: binding, guestID: deviceID, hostID: hostID)) else { return nil }
+        return (k.publicKey.rawRepresentation, sig)
     }
 
     static func defaultName() -> String {

@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import Laydio
 
-@MainActor @Suite("Round 11 fixes") struct Round11FixesTests {
+@MainActor @Suite("Regression set 11") struct RegressionSet11Tests {
     private func tile(_ name: String, _ kind: MusicFillTileKind) -> MusicFillTile {
         MusicFillTile(entity: .provisional(kind: .person, providerUID: "t:\(name)"), kind: kind, title: name, subtitle: "")
     }

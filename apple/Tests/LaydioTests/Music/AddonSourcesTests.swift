@@ -508,6 +508,13 @@ struct AddonStoreTests {
         #expect(secrets.count == 0 && s.addons.isEmpty)
     }
 
+    @Test func anAddressThatCannotBeSavedIsNotListed() async throws {
+        let t = AddonStubTransport(); server(t)
+        let s = AddonStore(directory: tempDir(), secrets: ForgetfulSecrets(), http: MusicHTTP(transport: t))
+        await #expect(throws: AddonProblem.self) { try await s.add("https://addon.example.com/tok/") }
+        #expect(s.addons.isEmpty)
+    }
+
     @Test func duplicateIsRefusedOnCanonicalAddress() async throws {
         let t = AddonStubTransport(); server(t)
         let s = AddonStore(directory: tempDir(), secrets: MemorySecrets(), http: MusicHTTP(transport: t))
@@ -572,4 +579,11 @@ struct AddonStoreTests {
         let s = AddonStore(directory: dir, secrets: MemorySecrets())
         #expect(s.addons.isEmpty && FileManager.default.fileExists(atPath: dir.appendingPathComponent("addons.json.bad").path))
     }
+}
+
+/// A Keychain that accepts a write and keeps nothing.
+private final class ForgetfulSecrets: ScrobbleSecretStore, @unchecked Sendable {
+    func read(_ account: String) -> String? { nil }
+    func write(_ value: String, account: String) {}
+    func remove(_ account: String) {}
 }

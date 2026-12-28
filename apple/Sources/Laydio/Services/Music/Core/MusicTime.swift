@@ -21,10 +21,13 @@ enum MusicTime {
     }
     static func bytes(_ n: Int64) -> String { ByteCountFormatter.string(fromByteCount: max(0, n), countStyle: .file) }
 
+    /// A Double of milliseconds as Int64, or nil when it is not a sane time (not finite, or beyond about 31 years).
+    static func clampedMs(_ d: Double) -> Int64? { d.isFinite && abs(d) < 1e12 ? Int64(d) : nil }
+
     /// Clock text to milliseconds: `1.241s`, `500ms`, `3:45`, `1:02:03.5`, or bare seconds. Nil when it is not a time.
     static func parseMs(_ raw: String?) -> Int64? {
         guard var s = raw?.trimmingCharacters(in: .whitespaces), !s.isEmpty else { return nil }
-        func num(_ x: String) -> Double? { Double(x) }
+        func num(_ x: String) -> Double? { Double(x).flatMap { $0.isFinite && abs($0) < 1e9 ? $0 : nil } }
         if s.hasSuffix("ms") { s.removeLast(2); return num(s).map { Int64($0.rounded()) } }
         if s.hasSuffix("s") { s.removeLast(); return num(s).map { Int64(($0 * 1000).rounded()) } }
         if s.hasSuffix("m") { s.removeLast(); return num(s).map { Int64(($0 * 60_000).rounded()) } }

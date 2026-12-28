@@ -10,6 +10,8 @@ final class DatabaseManager: @unchecked Sendable {
     let path: String
     private let writer: Connection
     private struct Reader { let connection: Connection; let queue: DispatchQueue }
+    /// Hands a reader connection to its own queue; only that queue ever touches it.
+    private struct ReaderConnection: @unchecked Sendable { let value: Connection; init(_ c: Connection) { value = c } }
     private let readers: [Reader]
     /// How many reads each connection is running or has waiting; a new read goes to the least busy one.
     private let load = OSAllocatedUnfairLock(initialState: [Int]())
@@ -47,6 +49,25 @@ final class DatabaseManager: @unchecked Sendable {
         defer { load.withLock { $0[i] -= 1 } }
         let r = readers[i]
         return try Perf.main("dbRead", owner: path) { try r.queue.sync { try body(r.connection) } }
+    }
+
+    /// The same read, but the caller is not held while it waits: the statement runs on the reader's queue and the caller resumes when it is done.
+    /// Async code uses this so a burst of page reads cannot park every cooperative thread behind the two reader queues.
+    func readAsync<T: Sendable>(_ body: @escaping @Sendable (Connection) throws -> T) async throws -> T {
+        let i = load.withLock { l -> Int in
+            let k = l.indices.min { l[$0] < l[$1] } ?? 0
+            l[k] += 1
+            return k
+        }
+        let queue = readers[i].queue
+        let connection = ReaderConnection(readers[i].connection)
+        let counter = load
+        return try await withCheckedThrowingContinuation { cont in
+            queue.async {
+                defer { counter.withLock { $0[i] -= 1 } }
+                cont.resume(with: Result { try body(connection.value) })
+            }
+        }
     }
 
     /// Runs `body` in one transaction. Throwing rolls everything back.

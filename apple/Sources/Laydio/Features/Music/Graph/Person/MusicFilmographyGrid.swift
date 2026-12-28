@@ -24,7 +24,7 @@ struct MusicFilmographyGrid: View {
         VStack(alignment: .leading, spacing: MusicSpace.xs) {
             MusicSectionTitle(title: MusicPersonWording.sectionTitle(.filmography, name: ""))
             if !decades.isEmpty || !languages.isEmpty {
-                HStack(spacing: MusicSpace.xs) {
+                MusicGraphFlowLayout(spacing: MusicSpace.xs, centered: true) {
                     MusicChip(title: MusicPersonWording.filterAll, selected: !filter.isActive) { set(.none) }
                     ForEach(decades, id: \.self) { d in
                         MusicChip(title: MusicPersonWording.filterDecade(d), selected: filter.decade == d) { var f = filter; f.decade = f.decade == d ? nil : d; set(f) }

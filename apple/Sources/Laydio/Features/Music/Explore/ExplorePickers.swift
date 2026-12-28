@@ -119,7 +119,7 @@ struct ExploreLanguagePicker: View {
                                 }.contentShape(Rectangle())
                             }.buttonStyle(.plain).atlas("control.music.exploreLanguageToggle")
                             Button { model.togglePin(language: l.rawValue) } label: { Image(systemName: model.pins.languages.contains(l.rawValue) ? "pin.fill" : "pin") }
-                                .buttonStyle(.plain).foregroundStyle(ColorTokens.textSecondary).atlas("control.music.explorePinLanguage").accessibilityLabel(model.pins.languages.contains(l.rawValue) ? Localized.string("Unpin %@", l.displayName) : Localized.string("Pin %@", l.displayName))
+                                .buttonStyle(.plain).foregroundStyle(ColorTokens.textSecondary).frame(minWidth: MusicTokens.hitTarget, minHeight: MusicTokens.hitTarget).contentShape(Rectangle()).atlas("control.music.explorePinLanguage").accessibilityLabel(model.pins.languages.contains(l.rawValue) ? Localized.string("Unpin %@", l.displayName) : Localized.string("Pin %@", l.displayName))
                         }.padding(.vertical, 3)
                     }
                 }

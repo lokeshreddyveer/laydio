@@ -105,12 +105,15 @@ struct MusicMetadataDraft: Equatable, Sendable {
                                   disc: field { $0.discNumber.map(String.init) })
     }
 
-    /// Only what the person typed changes; an untouched "Different values" field is left alone.
-    func patch() -> LocalEntryPatch {
-        func text(_ f: Field) -> String? { f.text.trimmingCharacters(in: .whitespaces).isEmpty ? nil : f.text }
-        func number(_ f: Field) -> Int? { Int(f.text.trimmingCharacters(in: .whitespaces)) }
-        return LocalEntryPatch(title: text(title), artist: text(artist), album: text(album), albumArtist: text(albumArtist), genre: text(genre),
-                               year: number(year), trackNumber: number(track), discNumber: number(disc))
+    /// Only what the person changed goes in. A field left as it was opened (an untouched "Different values" one, or one still showing the file's own value)
+    /// is left alone, so saving without an edit rewrites nothing. With no `original` every typed value counts.
+    func patch(against original: MusicMetadataDraft = MusicMetadataDraft()) -> LocalEntryPatch {
+        func changed(_ f: Field, _ o: Field) -> Bool { f.text != o.text }
+        func text(_ f: Field, _ o: Field) -> String? { !changed(f, o) || f.text.trimmingCharacters(in: .whitespaces).isEmpty ? nil : f.text }
+        func number(_ f: Field, _ o: Field) -> Int? { changed(f, o) ? Int(f.text.trimmingCharacters(in: .whitespaces)) : nil }
+        return LocalEntryPatch(title: text(title, original.title), artist: text(artist, original.artist), album: text(album, original.album),
+                               albumArtist: text(albumArtist, original.albumArtist), genre: text(genre, original.genre),
+                               year: number(year, original.year), trackNumber: number(track, original.track), discNumber: number(disc, original.disc))
     }
 }
 
@@ -250,6 +253,7 @@ struct MusicMetadataEditorSheet: View {
     let tracks: [MusicTrack]
     let close: () -> Void
     @State private var draft = MusicMetadataDraft()
+    @State private var original = MusicMetadataDraft()
     @State private var ready = false
     @State private var writeToFiles = false
 
@@ -276,12 +280,15 @@ struct MusicMetadataEditorSheet: View {
             HStack {
                 Spacer()
                 Button(Localized.string("Cancel"), action: close).musicButton(.secondary).atlas("control.music.metaCancel")
-                Button(Localized.string("Save")) { save() }.musicButton(.primary).keyboardShortcut(.defaultAction).disabled(draft.patch().isEmpty).atlas("control.music.metaSave")
+                Button(Localized.string("Save")) { save() }.musicButton(.primary).keyboardShortcut(.defaultAction).disabled(!ready || draft.patch(against: original).isEmpty).atlas("control.music.metaSave")
             }
         }
         .task {
             let index = await LocalLibraryStore.shared.currentIndex()
-            draft = MusicMetadataDraft.initial(tracks.compactMap { index.entry(id: $0.id) })
+            let opened = MusicMetadataDraft.initial(tracks.compactMap { index.entry(id: $0.id) })
+            // Text typed before the file values arrived is kept: those values only fill fields nobody has touched.
+            if draft == MusicMetadataDraft() { draft = opened }
+            original = opened
             ready = true
         }
     }
@@ -294,7 +301,7 @@ struct MusicMetadataEditorSheet: View {
     }
 
     private func save() {
-        let patch = draft.patch()
+        let patch = draft.patch(against: original)
         let chosen = ids
         Task { @MainActor in
             let n = await LocalLibraryStore.shared.edit(ids: chosen, patch: patch)

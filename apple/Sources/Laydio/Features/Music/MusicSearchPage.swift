@@ -263,12 +263,14 @@ final class MusicSearchModel {
         guard kind != .all, words.trimmingCharacters(in: .whitespacesAndNewlines) != committed else { return }
         keepKindQuiet = true; kind = .all; keepKindQuiet = false
     }
+    /// The privacy wipe: what was searched and viewed leaves memory as well as disk, so a later save cannot write it back.
+    func wipe() { liveTask?.cancel(); resetResults(); query = ""; clearRecents(); clearViewed() }
     func clearRecents() { recents.clear(); recents.save(to: defaults) }
     func removeRecent(_ q: String) { recents.remove(q); recents.save(to: defaults) }
     func submit() {
         liveTask?.cancel()
         // Live results already answer these words: Search only keeps them in the recents instead of asking again.
-        if liveSearch, trimmed == committed, let st = state, !{ if case .loading = st { true } else { false } }() { rememberWhenFound(trimmed); return }
+        if liveSearch, trimmed == committed, let st = state, { if case .loaded = st { true } else { false } }() { rememberWhenFound(trimmed); return }
         newWordsStartBroad(trimmed); runNow(remember: true)
     }
     /// Keeps the shown words in the recent searches (a result was opened or played from them). Not in private listening.
@@ -379,7 +381,12 @@ final class MusicSearchModel {
         if scope == .library { searchLibrary(q, remember: remember); return }
         if scope == .podcasts { state = .loaded(0); if remember { rememberWhenFound(trimmed) }; return }
         refreshLibraryHits(q)
-        guard !list.isEmpty else { resetResults(); committed = q; state = .failed(Localized.string("No music source is switched on. Switch one on in Settings.")); return }
+        guard !list.isEmpty else {
+            // Only the music side is empty: podcasts, stations and Your Library hits started above stay.
+            partialTask?.cancel(); partialTask = nil; settleTimer?.cancel(); settleTimer = nil
+            topFrozen = false; frozenTop = nil; install(Ranked()); nextPages = [:]; canLoadMore = false; loadingMore = false; correctedTo = nil
+            committed = trimmed; state = .failed(Localized.string("No music source is switched on. Switch one on in Settings.")); return
+        }
         state = .loading; loadingMore = false; correctedTo = nil; askedSources = list.count; unavailableSources = 0
         let gen = generation
         // Results appear as each source answers; a slow source never holds back the others.
@@ -794,6 +801,7 @@ final class MusicSearchModel {
                 var f = self.raw
                 f.albums.removeAll { self.emptyAlbums.contains($0.uid) }
                 f.dedupedAlbums = []; f.relevantArtists = []; f.top = nil
+                self.topFrozen = false; self.frozenTop = nil
                 self.install(Self.derive(f, query: self.askWords, context: self.rankContext))
             }
         }

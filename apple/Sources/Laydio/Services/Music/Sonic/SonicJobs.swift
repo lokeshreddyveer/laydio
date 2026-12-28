@@ -52,27 +52,35 @@ actor SonicJobs {
     struct Status: Equatable, Sendable { var running = false; var done = 0; var total = 0; var waiting = false }
     private(set) var status = Status()
     private var task: Task<Void, Never>?
+    /// Which run owns `task` and `status`: a run that was stopped must not clear the state of one started after it.
+    private var runID = 0
 
     func currentStatus() -> Status { status }
 
     /// Starts the job when analysis is switched on and none is running.
     func resumeIfEnabled(isPlaying: @escaping @Sendable () async -> Bool) {
         guard Self.isEnabled, task == nil, !MusicListeningModes.profile.pausesBackgroundWork else { return }
-        task = Task.detached(priority: .background) { [weak self] in await self?.work(isPlaying: isPlaying) }
+        runID &+= 1
+        let id = runID
+        task = Task.detached(priority: .background) { [weak self] in await self?.work(id: id, isPlaying: isPlaying) }
     }
 
-    func stop() { task?.cancel(); task = nil; status.running = false }
+    func stop() { runID &+= 1; task?.cancel(); task = nil; status.running = false }
 
     private static func shouldPause() -> Bool {
         let p = ProcessInfo.processInfo
         return p.isLowPowerModeEnabled || p.thermalState == .serious || p.thermalState == .critical
     }
 
-    private func finish() { task = nil; status.running = false; status.waiting = false }
+    private func finish(_ id: Int) {
+        guard id == runID else { return }
+        task = nil; status.running = false; status.waiting = false
+    }
 
     private func set(_ s: (inout Status) -> Void) { s(&status) }
 
-    private func work(isPlaying: @Sendable () async -> Bool) async {
+    private func work(id: Int, isPlaying: @Sendable () async -> Bool) async {
+        guard id == runID else { return }
         status = Status(running: true, done: 0, total: 0, waiting: false)
         #if os(macOS)
         let entries = await LocalLibraryStore.shared.currentIndex().entries
@@ -97,6 +105,6 @@ actor SonicJobs {
         }
         await SonicStore.shared.flush()
         #endif
-        finish()
+        finish(id)
     }
 }

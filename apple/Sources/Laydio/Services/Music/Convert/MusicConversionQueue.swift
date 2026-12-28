@@ -53,7 +53,12 @@ final class MusicConversionQueue {
     }
 
     private func run(index i: Int) async {
-        let job = jobs[i]
+        let job: Job = {
+            var j = jobs[i]
+            j.output = MusicConverter.unused(j.output)   // an earlier job of this batch may have taken the name
+            return j
+        }()
+        jobs[i].output = job.output
         jobs[i].state = .running
         let id = job.id, flags = cancelFlags
         do {

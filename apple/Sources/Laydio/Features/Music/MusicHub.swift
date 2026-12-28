@@ -28,8 +28,10 @@ final class MusicHub {
     var libraryResetToken = 0
     /// Counts changes of the connection (online, offline, another kind of link). Pages that show a different thing offline watch it: the network watch itself is not observable.
     private(set) var networkRevision = 0
-    @ObservationIgnored private let defaults: UserDefaults
-    @ObservationIgnored private let directory: URL
+    @ObservationIgnored let defaults: UserDefaults
+    @ObservationIgnored let directory: URL
+    /// Renamed local files whose songs the stores have not all followed yet.
+    @ObservationIgnored private(set) lazy var pendingMoves = MusicPendingMoves(directory: directory)
     /// Keeps the library the same on the person's other devices through iCloud Drive (on unless the person turns it off; idle where iCloud is not available).
     @ObservationIgnored private(set) lazy var sync = MusicCloudSync(kinds: library.syncKinds(), stateURL: directory.appendingPathComponent("sync-state.json"))
     /// Offers this device's music to the person's other devices (Handoff), and carries on from theirs. Follows the iCloud sync switch.
@@ -98,6 +100,16 @@ final class MusicHub {
         MusicBuiltIns.register(into: registry, library: library)
         // A source added by a later version starts on for an install that has already finished setup.
         registry.adoptNewBuiltIns(setupDone: library.settings.consentDone)
+    }
+
+    /// Writes what the stores were still holding back (they save a second or so after a change). Called when the app goes to the background and when it quits.
+    /// Going to the background keeps the song that is playing counted as one play, so it only writes; quitting also closes that play.
+    func flushForExit(endingPlay: Bool = true) {
+        library.flush(); matchOverrides.flush()
+        player.saveAndWait()   // the queue otherwise waits a second after its last edit
+        if endingPlay { MusicStats.shared.flush() } else { MusicStats.shared.writeOnly() }
+        RadioService.shared.flush()
+        MusicNotifier.current?.flush()
     }
 
     /// Whether the person wants this library kept the same on their other devices (on by default).
@@ -187,6 +199,8 @@ final class MusicHub {
         lyrics.apply(settings: library.settings)
         observeSettingsForLyrics()
         syncRoomFlags()
+        resumePendingMoves()
+        scrubSavedSubsonicLogins()
         // The account layer needs the provider built with the shared session; registering it again replaces the guest one by id.
         let yt = YouTubeMusicFullProvider(session: YouTubeMusicAccountBuiltIns.session)
         registry.register(yt)
@@ -270,18 +284,24 @@ final class MusicHub {
         setSync(false)
         sync.forgetState()
         for item in downloads.items { downloads.remove(item.id) }
+        player.stopAndClear()   // the saved queue would come back at the next launch
         library.clearAll(keepSettings: true)
+        MusicTrackMarkStore.shared.removeAll(); pendingMoves.removeAll()
+        smartOffline.removeSaved()
         MusicNativeNames.shared.reset()
         MusicExploreSeeAll.shared.section = nil
         matchOverrides.resetAll()
         player.audioCache?.clear()
         MusicStats.shared.clear()
         MusicPlaybackLog.shared.clear()
+        await SonicJobs.shared.stop(); await SonicStore.shared.clear()   // the sound profiles of the person's own songs
         MusicCatalogRuntime.shared.wipe()
         MusicGenreArtwork.shared.wipe()
         MusicEntityArtwork.shared.clear()
         MusicExploreMemory.forget(); MusicTrendingModel.forget()
+        await ExploreModel.wipeStored()   // charts, catalogue pages, what the sources answered and the language evidence kept on disk
         MusicRadioRecents.wipe(defaults); MusicRadioNow.shared.clear(); RadioService.shared.wipe()
+        MusicFieldDecisionStore.shared.clear()   // which source won each field for the songs and people opened
         MusicHiddenRecommendations.shared.clear()   // what was hidden from recommendations is part of what the wipe forgets
         MusicHomeFeedModel.shared.clearAll(); MusicHomeDisk.removeAll(); Task { await MusicSuggestFeed.forget(); await MusicPageCache.shared.wipe(); await MusicSearchCache.chunks.clear() }; MusicEntityWarmer.shared.forget()
         AddonStore.shared.removeAll()
@@ -295,6 +315,7 @@ final class MusicHub {
         await MusicArtworkService.shared.clear()
         let loudness = player.loudness
         await loudness?.forgetAll()
+        searchModel.wipe()
         MusicDefaultsKeys.wipeActivity(defaults)
         MusicTastePreferences.shared.update { $0 = MusicTastePrefs() }   // the picks live in memory too
         MusicFavoriteArtists.shared.reset()
@@ -305,6 +326,7 @@ final class MusicHub {
     func shutDown() {
         gated = true
         MusicGateFlag.shared.isGated = true
+        Task { await MusicRecommenderRuntime.shared.gateChanged() }   // the next shelf must not reuse the adult's taste
         sync.stop(); handoff.stop(); smartOffline.stop(); notices.stop()
         room.shutDown()
         devices.host.stop()
@@ -322,12 +344,16 @@ final class MusicHub {
         guard gated else { return }
         gated = false
         MusicGateFlag.shared.isGated = false
+        Task { await MusicRecommenderRuntime.shared.gateChanged() }   // an empty taste built while locked is not served now
         scrobbler.isAllowed = true
         resolver.chain?.isAllowed = true
         plugins.isAllowed = true
         player.blocked = false
         devices.restore()
-        if attached { MusicImportScheduler.shared.start(hub: self); if isSyncOn { sync.start(); handoff.start() }; smartOffline.start() }
+        if attached { MusicImportScheduler.shared.start(hub: self); if isSyncOn { sync.start(); handoff.start() }; smartOffline.start()
+            MusicRefreshScheduler.shared.start(hub: self); MusicScreenAutoRefresh.shared.start(hub: self)
+            notices.startObserving(hub: self); MusicSharePlay.shared.listen()
+        }
     }
 
     /// Ends first-run consent with exactly the providers the person ticked (none for "local library only").

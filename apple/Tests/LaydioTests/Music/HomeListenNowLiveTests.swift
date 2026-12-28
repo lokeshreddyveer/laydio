@@ -6,7 +6,8 @@ import Foundation
 /// history, the same history cut down to a short one, only the last days, one artist, one song, and a history in the future. Off unless LAYDIO_LIVE_HOME=1. Prints counts and shelf names, never a song or an artist.
 private enum HomeLive {
     static let on = ProcessInfo.processInfo.environment["LAYDIO_LIVE_HOME"] != nil
-    static let historyURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Laydio/Music/history.json")
+    /// The history file is named explicitly (LAYDIO_LIVE_HISTORY=<path to a history.json copy or the file itself>): nothing is read from the real library by default, and the file is only read.
+    static let historyURL = URL(fileURLWithPath: ProcessInfo.processInfo.environment["LAYDIO_LIVE_HISTORY"] ?? "/nonexistent/history.json")
 
     static let history: [PlayRecord] = {
         struct Envelope: Decodable { var value: [PlayRecord] }

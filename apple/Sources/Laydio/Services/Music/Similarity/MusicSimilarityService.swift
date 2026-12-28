@@ -133,20 +133,39 @@ actor MusicSimilarityService {
         return list
     }
 
+    /// How many candidates are looked up at once. A slow source then delays a few candidates, not every one after it.
+    static let resolveParallelism = 4
+
     /// Finds each candidate on the sources the person has on, in order, and keeps the first song that matches both title and artist. Stops at `limit`.
+    /// Candidates are looked up a few at a time; the answer keeps the candidates' order and the same de-duplication as a one-by-one pass.
     func resolve(_ candidates: [MusicSimilarCandidate], using sources: [any MusicMetadataProvider], limit: Int = 12) async -> [MusicTrack] {
         var out: [MusicTrack] = []
         var seen = Set<String>()
-        for c in candidates {
-            if out.count >= limit || Task.isCancelled { break }
-            guard let title = c.title else { continue }
-            let query = title + " " + c.artist
-            for p in sources {
-                guard let page = try? await p.searchTracks(query, page: nil), let hit = page.items.first(where: { MusicSimilarityRules.isSame(c, $0) }) else { continue }
+        var next = 0
+        while next < candidates.count, out.count < limit, !Task.isCancelled {
+            let wave = Array(candidates[next..<min(next + Self.resolveParallelism, candidates.count)])
+            next += wave.count
+            let found: [Int: MusicTrack] = await withTaskGroup(of: (Int, MusicTrack?).self) { group in
+                for (i, c) in wave.enumerated() { group.addTask { (i, await Self.lookUp(c, in: sources)) } }
+                var r: [Int: MusicTrack] = [:]
+                for await (i, t) in group { if let t { r[i] = t } }
+                return r
+            }
+            for i in wave.indices {
+                guard out.count < limit, let hit = found[i] else { continue }
                 if seen.insert(hit.uid).inserted, seen.insert("v:" + MusicAutoplaySelector.versionKey(hit)).inserted { out.append(hit) }
-                break
             }
         }
         return out
+    }
+
+    private static func lookUp(_ c: MusicSimilarCandidate, in sources: [any MusicMetadataProvider]) async -> MusicTrack? {
+        guard let title = c.title else { return nil }
+        let query = title + " " + c.artist
+        for p in sources {
+            if Task.isCancelled { return nil }
+            if let page = try? await p.searchTracks(query, page: nil), let hit = page.items.first(where: { MusicSimilarityRules.isSame(c, $0) }) { return hit }
+        }
+        return nil
     }
 }

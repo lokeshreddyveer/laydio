@@ -50,13 +50,19 @@ actor MusicEntityResolver {
 
     private static let creditPredicates: Set<MusicPredicate> = [.hasCast, .directedBy, .composedBy, .producedBy, .musicDirectedBy]
 
+    /// False while the app is locked or a Kids profile is on: nothing is written to the graph then, whatever was in flight.
+    func writesAllowed() -> Bool {
+        if case .skipped(.kidsOrLocked) = gate.decision(for: .tmdb) { return false }
+        return true
+    }
+
     private func strongID(of id: MusicEntityID) async -> ExternalID? { (try? await store.externalIDs(of: id))?.first(where: \.isStrong) }
 
     /// Writes a batch: drafts to entities (strong ids first, bound ids honoured), claims to edges with provenance. Search batches write nothing.
     @discardableResult
     func ingest(_ batch: MusicClaimBatch, bind: [MusicDraftRef: MusicEntityID] = [:]) async throws -> MusicIngestReport {
         var report = MusicIngestReport()
-        guard !batch.isSearch else { return report }
+        guard !batch.isSearch, writesAllowed() else { return report }   // nothing is written while the app is locked or a Kids profile is on
         var creditNames: [MusicEntityID: [String]]?   // film credits, loaded once for name-only matching
         func filmID(of claims: [MusicClaimDraft]) -> MusicDraftRef? { claims.first(where: { $0.subject.kind == .film })?.subject }
 
@@ -293,9 +299,16 @@ actor MusicEntityResolver {
     /// and the shared recording plus the shared album give the two independent signals. With one signal a low-confidence `sameAs` is stored instead.
     func unifyPeople(recording: MusicEntityID) async {
         guard let performed = try? await store.edges(of: recording, predicate: .performedBy, direction: .outgoing, limit: 50) else { return }
-        var sharedRelease = false
+        // "Shares a release" only counts for a release both people are credited on, not any release the song happens to sit on.
+        var releaseArtists: [Set<MusicEntityID>] = []
         for e in (try? await store.edges(of: recording, predicate: .trackOn, direction: .outgoing, limit: 10)) ?? [] {
-            if (try? await store.edges(of: e.object, predicate: .editionOf, direction: .outgoing, limit: 2))?.isEmpty == false { sharedRelease = true }
+            guard (try? await store.edges(of: e.object, predicate: .editionOf, direction: .outgoing, limit: 2))?.isEmpty == false else { continue }
+            // MusicBrainz credits the release group (the album), not each release: the artists of both count.
+            var credited = (try? await store.edges(of: e.object, predicate: .performedBy, direction: .outgoing, limit: 50)) ?? []
+            for edition in (try? await store.edges(of: e.object, predicate: .editionOf, direction: .outgoing, limit: 2)) ?? [] {
+                credited += (try? await store.edges(of: edition.object, predicate: .performedBy, direction: .outgoing, limit: 50)) ?? []
+            }
+            releaseArtists.append(Set(credited.filter { !$0.tombstone }.map(\.object)))
         }
         var locals: [MusicEntitySnapshot] = [], remotes: [MusicEntitySnapshot] = []
         for e in performed where e.object.kind.isAgent && !e.tombstone {
@@ -305,6 +318,7 @@ actor MusicEntityResolver {
         }
         for l in locals {
             for m in remotes where m.id != l.id {
+                let sharedRelease = releaseArtists.contains { $0.contains(l.id) && $0.contains(m.id) }
                 let ev = MusicResolutionScoring.person(nameSimilarity: MusicTransliterationKey.similarity(l.name, m.name), sharedRecording: true, sharedRelease: sharedRelease, yearA: l.year, yearB: m.year)
                 switch MusicMergeRule.decide(ev) {
                 case .merge:

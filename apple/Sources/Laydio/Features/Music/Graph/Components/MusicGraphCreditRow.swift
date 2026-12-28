@@ -91,28 +91,63 @@ private struct MusicGraphCreditChip: View {
     }
 }
 
-/// Lays children out in rows that wrap (no fixed widths, leading to trailing). Shared by the credit chips and the actor filter.
+/// Where wrapped children go, from their sizes alone. A child wider than the row is cut to the row (the caller measures it again at that width),
+/// so nothing is ever placed past the trailing edge.
+enum MusicFlowRows {
+    /// The width a child may take: its own, but never more than the row.
+    static func width(ideal: CGFloat, maxWidth: CGFloat) -> CGFloat { min(ideal, max(maxWidth, 0)) }
+
+    /// Frames for `sizes` (already clamped) in rows of at most `maxWidth`, from the origin, plus the total size. `centered` centres each child on its row.
+    static func place(_ sizes: [CGSize], maxWidth: CGFloat, spacing: CGFloat, centered: Bool = false) -> (frames: [CGRect], size: CGSize) {
+        var rows: [[Int]] = [[]]
+        var x: CGFloat = 0
+        for (i, s) in sizes.enumerated() {
+            if x > 0, x + s.width > maxWidth + 0.01 { rows.append([]); x = 0 }
+            rows[rows.count - 1].append(i); x += s.width + spacing
+        }
+        var frames = Array(repeating: CGRect.zero, count: sizes.count)
+        var y: CGFloat = 0, widest: CGFloat = 0
+        for row in rows where !row.isEmpty {
+            let rowH = row.map { sizes[$0].height }.max() ?? 0
+            var cx: CGFloat = 0
+            for i in row {
+                let s = sizes[i]
+                frames[i] = CGRect(x: cx, y: y + (centered ? (rowH - s.height) / 2 : 0), width: s.width, height: s.height)
+                cx += s.width + spacing
+            }
+            widest = max(widest, cx - spacing)
+            y += rowH + spacing
+        }
+        return (frames, CGSize(width: widest, height: max(0, y - spacing)))
+    }
+}
+
+/// Lays children out in rows that wrap (no fixed widths, leading to trailing). Shared by the credit chips, the actor filter and the song page.
+/// A child wider than the row is offered the row's width, so a long name truncates instead of running off the screen.
 struct MusicGraphFlowLayout: Layout {
     var spacing: CGFloat = MusicSpace.xs
+    var centered = false
+
+    private func sizes(_ subviews: Subviews, maxWidth: CGFloat) -> [CGSize] {
+        subviews.map { v in
+            let ideal = v.sizeThatFits(.unspecified)
+            guard ideal.width > maxWidth, maxWidth.isFinite else { return ideal }
+            return v.sizeThatFits(ProposedViewSize(width: MusicFlowRows.width(ideal: ideal.width, maxWidth: maxWidth), height: nil))
+        }
+    }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let maxWidth = proposal.width ?? .infinity
-        var x: CGFloat = 0, y: CGFloat = 0, rowHeight: CGFloat = 0, widest: CGFloat = 0
-        for v in subviews {
-            let s = v.sizeThatFits(.unspecified)
-            if x > 0, x + s.width > maxWidth { x = 0; y += rowHeight + spacing; rowHeight = 0 }
-            x += s.width + spacing; rowHeight = max(rowHeight, s.height); widest = max(widest, x - spacing)
-        }
-        return CGSize(width: proposal.width ?? widest, height: y + rowHeight)
+        let laid = MusicFlowRows.place(sizes(subviews, maxWidth: maxWidth), maxWidth: maxWidth, spacing: spacing, centered: centered)
+        return CGSize(width: proposal.width.map { min($0, laid.size.width) } ?? laid.size.width, height: laid.size.height)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        var x = bounds.minX, y = bounds.minY, rowHeight: CGFloat = 0
-        for v in subviews {
-            let s = v.sizeThatFits(.unspecified)
-            if x > bounds.minX, x + s.width > bounds.maxX { x = bounds.minX; y += rowHeight + spacing; rowHeight = 0 }
-            v.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(s))
-            x += s.width + spacing; rowHeight = max(rowHeight, s.height)
+        let measured = sizes(subviews, maxWidth: bounds.width)
+        let laid = MusicFlowRows.place(measured, maxWidth: bounds.width, spacing: spacing, centered: centered)
+        for (i, v) in subviews.enumerated() {
+            let f = laid.frames[i]
+            v.place(at: CGPoint(x: bounds.minX + f.minX, y: bounds.minY + f.minY), proposal: ProposedViewSize(measured[i]))
         }
     }
 }

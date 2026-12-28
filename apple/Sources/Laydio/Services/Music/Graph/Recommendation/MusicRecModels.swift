@@ -219,10 +219,16 @@ struct MusicRecContext: Sendable {
 }
 
 extension MusicRecContext {
+    /// Two different sets of one size must not share a cache entry: the ids themselves go into the key, in a fixed order.
+    static func digest(_ ids: Set<MusicEntityID>) -> String {
+        if ids.isEmpty { return "0" }
+        return "\(ids.count)-" + ids.map(\.description).sorted().joined(separator: ",")
+    }
+
     /// The part of the request that changes the answer, for the cache key.
     func configSignature(affinityRevision: Int, kinds: Set<MusicEntityKind>, limit: Int) -> String {
         let k = kinds.map { String($0.rawValue) }.sorted().joined(separator: ",")
-        return "d\(depth)f\(fanOut)b\(includeBroad ? 1 : 0)v\(includeSeedVersions ? 1 : 0)a\(affinityRevision)g\(graphRevision)k\(k)l\(limit)x\(exclude.count)s\(recentlyShown.count)p\(preferredLanguages.joined(separator: "+"))"
+        return "d\(depth)f\(fanOut)b\(includeBroad ? 1 : 0)v\(includeSeedVersions ? 1 : 0)a\(affinityRevision)g\(graphRevision)k\(k)l\(limit)x\(Self.digest(exclude))s\(Self.digest(recentlyShown))p\(preferredLanguages.joined(separator: "+"))"
     }
 }
 

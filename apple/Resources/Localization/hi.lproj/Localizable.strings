@@ -5439,26 +5439,26 @@
 
 "They could not be read just now. Try again in a moment." = "अभी इन्हें पढ़ा नहीं जा सका। थोड़ी देर में फिर कोशिश करें।";
 
-/* Browse sections (Phase 3) */
+/* Browse sections */
 "Composers, works and traditions" = "संगीतकार, रचनाएँ और परंपराएँ";
 "Decades and years" = "दशक और वर्ष";
 "Film, television and games" = "फ़िल्म, टेलीविज़न और गेम";
 "Recordings and instruments" = "रिकॉर्डिंग और वाद्य";
 
-/* Worldwide (Phase 4) */
+/* Worldwide */
 "Global charts" = "वैश्विक चार्ट";
 "Released in %@. This is where a release came out, not where the artist is from." = "%@ में जारी। यह बताता है कि रिलीज़ कहाँ आई, कलाकार कहाँ का है यह नहीं।";
 "These are the charts of %@: what is popular there, not only music made there." = "ये %@ के चार्ट हैं: वहाँ क्या लोकप्रिय है, सिर्फ़ वहाँ बना संगीत नहीं।";
 "View charts" = "चार्ट देखें";
 "Your places" = "आपकी जगहें";
 
-/* Phase 5.1 wording */
+/* wording */
 "Languages spoken in %@" = "%@ में बोली जाने वाली भाषाएँ";
 "Music in the languages of %@" = "%@ की भाषाओं में संगीत";
 "Hide music in the languages of %@" = "%@ की भाषाओं में संगीत छिपाएँ";
 "A language does not say where music is from: songs in these languages are not necessarily made in %@." = "भाषा यह नहीं बताती कि संगीत कहाँ का है: इन भाषाओं के गाने ज़रूरी नहीं कि %@ में बने हों।";
 
-/* Phase 5.1 content wording */
+/* content wording */
 "Styles of classical music" = "शास्त्रीय संगीत की शैलियाँ";
 "Includes the classical traditions of many regions, not only periods of Western music." = "इसमें कई क्षेत्रों की शास्त्रीय परंपराएँ शामिल हैं, केवल पश्चिमी संगीत के दौर नहीं।";
 "Songs tagged instrumental. An instrument named in a tag is not a verified performer credit, and a recording with no such tag is not known to have vocals." = "वाद्य के रूप में टैग किए गए गाने। टैग में लिखा वाद्य सत्यापित कलाकार क्रेडिट नहीं है, और ऐसे टैग के बिना रिकॉर्डिंग में आवाज़ होना ज्ञात नहीं है।";
@@ -5557,7 +5557,7 @@
 "Black and white, red only for live" = "काला और सफ़ेद, लाल सिर्फ़ लाइव के लिए";
 "Charcoal, olive and sand" = "चारकोल, ज़ैतूनी और रेतीला";
 
-/* Now Playing, queue, sound and autoplay (Batch 3) */
+/* Now Playing, queue, sound and autoplay */
 "%@ hertz band" = "%@ हर्ट्ज़ बैंड";
 "Album %@" = "एल्बम %@";
 "Albums made to play without gaps, soundtracks and classical movements keep their own flow." = "बिना रुकावट बजने के लिए बने एल्बम, साउंडट्रैक और शास्त्रीय रचनाएँ अपना प्रवाह बनाए रखते हैं।";
@@ -5590,7 +5590,7 @@
 "Up Next from %@" = "%@ से आगे";
 "When the queue runs low, Autoplay adds songs in the same language, by the same composer and singers, then similar music." = "कतार कम होने पर ऑटोप्ले उसी भाषा के, उसी संगीतकार और गायकों के गाने जोड़ता है, फिर मिलता-जुलता संगीत।";
 
-/* Batch 4: detail pages */
+/* detail pages */
 "Reorder Songs" = "गाने का क्रम बदलें";
 "Reorder Songs…" = "गाने का क्रम बदलें…";
 
@@ -5865,3 +5865,30 @@
 "iCloud Drive is not available. Sign in to iCloud on this device and allow Laydio in Settings." = "iCloud Drive उपलब्ध नहीं है। इस डिवाइस पर iCloud में साइन इन करें और सेटिंग में Laydio को अनुमति दें।";
 "Laydio checks about once a day." = "Laydio लगभग दिन में एक बार जाँचता है।";
 "Only the downloaded app checks for updates." = "केवल डाउनलोड किया गया ऐप अपडेट जाँचता है।";
+"Looking for a playable copy…" = "चलाने योग्य कॉपी खोजी जा रही है…";
+"You are offline. Showing what is on this device." = "आप ऑफ़लाइन हैं। इस डिवाइस पर जो है वही दिखाया जा रहा है।";
+"Only you see this. It comes from what you played on this device and changes nothing about the artist's songs or credits." = "यह सिर्फ़ आपको दिखता है। यह इस डिवाइस पर आपके सुने हुए से आता है और कलाकार के गानों या क्रेडिट में कुछ नहीं बदलता।";
+"The artists you marked with a heart. Kept on this device." = "जिन कलाकारों को आपने दिल से चिह्नित किया। इस डिवाइस पर रखे गए।";
+"Classical ragas and talas come from the Saraga dataset of Carnatic and Hindustani recordings. It is not part of the app, and it can be imported in the Mac app." = "शास्त्रीय राग और ताल कर्नाटक और हिंदुस्तानी रिकॉर्डिंग के सरगा डेटासेट से आते हैं। यह ऐप का हिस्सा नहीं है, और इसे Mac ऐप में आयात किया जा सकता है।";
+"YouTube Music account, %@" = "YouTube Music खाता, %@";
+"YouTube Music account, not signed in" = "YouTube Music खाता, साइन इन नहीं है";
+"Getting ready" = "तैयारी हो रही है";
+"Sign in with your Google account" = "अपने Google खाते से साइन इन करें";
+"Finishing sign-in" = "साइन-इन पूरा हो रहा है";
+"Not selected" = "चुना नहीं गया";
+"Storage limit" = "स्टोरेज सीमा";
+"Colours" = "रंग";
+"Frame rate" = "फ़्रेम दर";
+"Until" = "तक";
+"Command" = "कमांड";
+"Time" = "समय";
+"Turned on" = "चालू";
+"Show Laydio" = "Laydio दिखाएँ";
+"%1$d of %2$d characters" = "%2$d में से %1$d अक्षर";
+"Laydio Mini Player" = "Laydio मिनी प्लेयर";
+
+"Copy system information" = "सिस्टम की जानकारी कॉपी करें";
+"Settings go back to how they were when you first opened Laydio." = "सेटिंग्स वैसी हो जाएँगी जैसी Laydio पहली बार खोलने पर थीं।";
+"This document is not included in this build." = "यह दस्तावेज़ इस बिल्ड में शामिल नहीं है।";
+
+"Alarm volume %@ percent" = "अलार्म की आवाज़ %@ प्रतिशत";

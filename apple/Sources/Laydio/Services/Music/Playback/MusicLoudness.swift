@@ -192,14 +192,15 @@ actor MusicLoudnessService {
             var frames = 0.0
             while frames < rate * measureSeconds, !Task.isCancelled, let buffer = output.copyNextSampleBuffer() {
                 guard let block = CMSampleBufferGetDataBuffer(buffer) else { continue }
-                var length = 0
-                var pointer: UnsafeMutablePointer<Int8>?
-                guard CMBlockBufferGetDataPointer(block, atOffset: 0, lengthAtOffsetOut: nil, totalLengthOut: &length, dataPointerOut: &pointer) == kCMBlockBufferNoErr,
-                      let pointer else { continue }
-                let count = length / MemoryLayout<Float>.size
-                pointer.withMemoryRebound(to: Float.self, capacity: count) { p in
-                    meter.add(interleaved: UnsafeBufferPointer(start: p, count: count))
+                // Copied out rather than read through a pointer: a block buffer may be made of several pieces, and a pointer is only good for the first.
+                let count = CMBlockBufferGetDataLength(block) / MemoryLayout<Float>.size
+                guard count > 0 else { continue }
+                var samples = [Float](repeating: 0, count: count)
+                let copied = samples.withUnsafeMutableBytes { raw in
+                    CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: count * MemoryLayout<Float>.size, destination: raw.baseAddress!)
                 }
+                guard copied == kCMBlockBufferNoErr else { continue }
+                samples.withUnsafeBufferPointer { meter.add(interleaved: $0) }
                 frames += Double(count / channels)
             }
             reader.cancelReading()

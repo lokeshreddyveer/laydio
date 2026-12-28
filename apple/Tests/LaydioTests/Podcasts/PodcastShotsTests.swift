@@ -4,7 +4,7 @@ import AppKit
 @testable import Laydio
 
 /// Renders the Podcasts screens offscreen to PNG files for a look. Runs only when PODCAST_SHOTS names a folder; synthetic data only, no network.
-@Suite("Podcast shots") @MainActor struct PodcastShotsTests {
+@Suite("Podcast shots", .serialized) @MainActor struct PodcastShotsTests {
     private static func feedXML() -> String {
         let items = (1...12).map { n in """
         <item><title>Episode \(n): A long title about gardens, soil and the people who dig</title><description><![CDATA[<p>In this episode we talk about growing food in small spaces and what to plant first. We also answer listener questions about compost, light and watering through the winter months.</p><p>Learn more about your ad choices. Visit megaphone.fm/adchoices</p>]]></description>
@@ -35,7 +35,7 @@ import AppKit
         guard let dir = ProcessInfo.processInfo.environment["PODCAST_SHOTS"] else { return }
         _ = NSApplication.shared
         try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
-        let d = UserDefaults(suiteName: "podcast.shots.\(UUID())")!
+        let d = TestDefaults.make("podcast.shots.\(UUID())")!
         let xml = Self.feedXML()
         let search = #"{"results":[\#((1...10).map { #"{"collectionName":"Garden Show \#($0)","artistName":"Author \#($0)","feedUrl":"https://f.example/\#($0)"}"# }.joined(separator: ","))]}"#
         let service = PodcastService(defaults: d, fetch: { url in Data((url.host == "itunes.apple.com" ? search : xml).utf8) })
@@ -54,7 +54,7 @@ import AppKit
         lib.markPlayed(PodcastEpisodeRef(feed.episodes[1], show: sub), true)
         hub.loadTop()
         for _ in 0..<40 { if case .loaded = hub.top { break }; try await Task.sleep(nanoseconds: 25_000_000) }
-        // Laydio has one look, so the shots are taken once (StreamSetu took them per theme).
+        // Laydio has one look, so the shots are taken once.
         ThemeStore.state.frostedOnly = true; defer { ThemeStore.state.frostedOnly = false }
         let only = ProcessInfo.processInfo.environment["PODCAST_SHOT_THEMES"]
         do {

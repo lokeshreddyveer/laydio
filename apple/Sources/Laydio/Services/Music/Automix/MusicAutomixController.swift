@@ -129,6 +129,10 @@ final class MusicAutomixController: MusicTransitionAdvising {
         do { try await renderer.prepare(plan: plan, style: style, outgoingURL: outgoing, incomingURL: incoming); return true } catch { return false }
     }
 
+    #if os(macOS)
+    @discardableResult func setOutputDevice(uid: String?) -> Bool { renderer.setOutputDevice(uid: uid) }
+    #endif
+
     func beginMix(outgoingPosition: Double, outgoingLevel level: Float) -> MusicAutomixRenderer.Started? {
         try? renderer.begin(outgoingPosition: outgoingPosition, level: level)
     }
@@ -167,12 +171,13 @@ final class MusicAutomixController: MusicTransitionAdvising {
             while let self, !Task.isCancelled, let job = self.queued.first {
                 self.queued.removeFirst()
                 self.inFlight = job.key
-                let result = await MusicBeatAnalyzer.analyze(url: job.url)
+                guard let result = await MusicBeatAnalyzer.analyzeUnlessCancelled(url: job.url) else { self.inFlight = nil; continue }
                 var stored = result
                 if stored.duration == 0 { stored.duration = job.duration }
                 // The decoded length must match the song's length; a clipped or different copy is recorded as failed, not trusted.
-                if !stored.failed, abs(stored.duration - job.duration) > MusicAnalysisCache.lengthTolerance { stored = .failedEntry(duration: job.duration) }
-                self.cache.store(stored, trackUID: job.uid, duration: job.duration)
+                // A file still being written decodes short; that is not a verdict on the song, so it is not kept on disk.
+                let wrongLength = !stored.failed && abs(stored.duration - job.duration) > MusicAnalysisCache.lengthTolerance
+                if wrongLength { stored = .failedEntry(duration: job.duration) } else { self.cache.store(stored, trackUID: job.uid, duration: job.duration) }
                 self.analyses[job.key] = stored
                 self.generation += 1
                 self.inFlight = nil

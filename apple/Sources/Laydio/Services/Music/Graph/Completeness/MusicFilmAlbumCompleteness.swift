@@ -4,14 +4,13 @@ import Foundation
 /// album's other editions on the catalogue providers). Cast and crew of a film come from the existing film enrichment, whose Wikidata reader is widened
 /// by this change; a film page reads soundtracks through the graph's `soundtrackOf` edges, which until now only songs the listener opened could create.
 extension MusicPersonCompleteness {
-    private func pickSoundtracks(_ cands: [MusicPersonWork], film title: String, year: Int?, lang: String?) -> [MusicPersonWork] {
+    private func pickSoundtracks(_ cands: [MusicPersonWork], film title: String, year: Int?) -> [MusicPersonWork] {   // every language and edition counts: a dub of the film's album is one of its soundtracks
         let fk = MusicPersonWorkKey.filmKey(title)
         guard !fk.isEmpty else { return [] }
         return cands.filter { w in
             let p = MusicPersonWorkKey.parse(w.title)
             let named = p.key == fk || (w.filmTitle.map { MusicPersonWorkKey.filmKey($0) == fk } ?? false)
             return named && (w.statesFilm || w.isSoundtrack || p.soundtrackWording) && MusicPersonWorkKey.yearsCompatible(w.year, year, tolerance: 1)
-                && MusicPersonWorkKey.langsCompatible(w.lang ?? p.lang, nil)
         }
     }
 
@@ -40,13 +39,13 @@ extension MusicPersonCompleteness {
         await stage("film.musicbrainz", source: .musicbrainz, ttl: limits.okTTL, person: film, out: &out, progress: progress) {
             let key = snap.name.replacingOccurrences(of: "\"", with: " ")
             let d = try await mb("release-group", ["query": "releasegroup:\"\(key)\" AND secondarytype:soundtrack", "limit": "10"])
-            let found = pickSoundtracks(MusicPersonMusicBrainzParser.releaseGroups(d).items.map { var w = $0; w.relations = []; return w }, film: snap.name, year: snap.year, lang: snap.lang)
+            let found = pickSoundtracks(MusicPersonMusicBrainzParser.releaseGroups(d).items.map { var w = $0; w.relations = []; return w }, film: snap.name, year: snap.year)
             albums += found
             return found.count
         }
         if let catalogue {
             await stage("film.catalogue", source: .jiosaavn, ttl: limits.catalogueTTL, person: film, out: &out, progress: progress) {
-                let found = pickSoundtracks(await catalogue.albums(titled: snap.name, maxPerProvider: 12).map { var w = $0; w.relations = []; return w }, film: snap.name, year: snap.year, lang: snap.lang)
+                let found = pickSoundtracks(await catalogue.albums(titled: snap.name, maxPerProvider: 12).map { var w = $0; w.relations = []; return w }, film: snap.name, year: snap.year)
                 albums += found
                 return found.count
             }

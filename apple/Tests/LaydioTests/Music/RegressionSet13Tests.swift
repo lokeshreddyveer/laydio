@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import Laydio
 
-@MainActor @Suite("Round 13 fixes") struct Round13FixesTests {
+@MainActor @Suite("Regression set 13") struct RegressionSet13Tests {
     private func song(_ title: String, ms: Int?, album: String = "a", position: Int = 1) -> MusicFilmSongItem {
         MusicFilmSongItem(recording: .provisional(kind: .recording, providerUID: "p:\(title)\(ms ?? 0)\(album)"), title: title, durationMs: ms, imageRef: nil,
                           album: .provisional(kind: .album, name: album), albumName: album, dubLanguage: nil, disc: 1, position: position,

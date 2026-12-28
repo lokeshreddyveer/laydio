@@ -73,7 +73,7 @@ final class MusicMenuBarItem: NSObject, NSMenuDelegate, NSPopoverDelegate {
         guard let hub else { return }
         let p = hub.player
         let locked = hub.room.controlsLocked
-        let now = NSMenuItem(title: p.current.map { MusicDesktopRules.windowTitle(for: $0) } ?? "Nothing playing", action: nil, keyEquivalent: "")
+        let now = NSMenuItem(title: p.current.map { MusicDesktopRules.windowTitle(for: $0) } ?? Localized.string("Nothing playing"), action: nil, keyEquivalent: "")
         now.isEnabled = false
         menu.addItem(now)
         menu.addItem(.separator())
@@ -82,11 +82,11 @@ final class MusicMenuBarItem: NSObject, NSMenuDelegate, NSPopoverDelegate {
             let a = MenuAction(run); m.target = a; m.representedObject = a; m.isEnabled = enabled
             menu.addItem(m)
         }
-        add(p.isPlaying ? "Pause" : "Play", p.current != nil && !locked) { p.toggle() }
-        add("Next", p.current != nil && !locked) { p.next() }
-        add("Previous", p.current != nil && !locked) { p.previous() }
+        add(Localized.string(p.isPlaying ? "Pause" : "Play"), p.current != nil && !locked) { p.toggle() }
+        add(Localized.string("Next"), p.current != nil && !locked) { p.next() }
+        add(Localized.string("Previous"), p.current != nil && !locked) { p.previous() }
         menu.addItem(.separator())
-        add("Show Laydio", true) { MusicMiniPlayerController.shared.showMainWindow() }
+        add(Localized.string("Show Laydio"), true) { MusicMiniPlayerController.shared.showMainWindow() }
     }
 
     /// Carries a closure into a menu item.
@@ -102,6 +102,7 @@ struct MusicMenuBarPopoverView: View {
     @Bindable var hub: MusicHub
     var close: () -> Void = {}
     @Environment(\.laydioAccent) private var accent
+    @State private var dragPosition: TimeInterval?
 
     private var player: MusicPlayer { hub.player }
     private var locked: Bool { hub.room.controlsLocked }
@@ -149,7 +150,9 @@ struct MusicMenuBarPopoverView: View {
 
     private var progress: some View {
         VStack(spacing: 2) {
-            Slider(value: Binding(get: { min(player.position, max(player.duration, 1)) }, set: { player.seek(to: $0) }), in: 0...max(player.duration, 1))
+            // While the thumb is held the slider shows where it is; the song is moved once, when it is let go.
+            Slider(value: Binding(get: { dragPosition ?? min(player.position, max(player.duration, 1)) }, set: { dragPosition = $0 }), in: 0...max(player.duration, 1),
+                   onEditingChanged: { editing in if !editing, let p = dragPosition { player.seek(to: p); dragPosition = nil } })
                 .tint(accent).disabled(locked || player.duration <= 0).controlSize(.small)
                 .accessibilityLabel("Position")
             HStack {

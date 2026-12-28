@@ -181,15 +181,19 @@ struct MusicSonicSettingsRows: View {
         on = v; SonicJobs.isEnabled = v
         Task {
             if v { await SonicJobs.shared.resumeIfEnabled { await MainActor.run { hub.player.isPlaying } } } else { await SonicJobs.shared.stop() }
-            await refresh()
+            await readStatus()   // once: the row's own polling loop (below) keeps it fresh, and a second loop started here would never end
         }
+    }
+
+    private func readStatus() async {
+        status = await SonicJobs.shared.currentStatus()
+        count = await SonicStore.shared.count()
     }
 
     private func refresh() async {
         // Polled lightly while the row is on screen.
         while !Task.isCancelled {
-            status = await SonicJobs.shared.currentStatus()
-            count = await SonicStore.shared.count()
+            await readStatus()
             try? await Task.sleep(nanoseconds: 3_000_000_000)
         }
     }

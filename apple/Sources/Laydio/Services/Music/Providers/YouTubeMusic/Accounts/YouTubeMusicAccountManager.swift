@@ -156,22 +156,29 @@ final class YouTubeMusicAccountManager: YTMSessionGuard {
             if let expect = expectAccount, expect != key || store.activeID != expect { throw YTMAccountError.accountChanged }
             let previous = session.current
             let known = store.record(key)
+            let epoch = authEpoch
             session.activate(cookieHeader: jar.header, visitorData: store.visitorData(for: key), dataSyncID: nil, pageID: nil)
             do {
-                let outcome = try await finishSignIn(jar: jar, key: key, persistedID: known?.identity?.dataSyncID)
+                let outcome = try await finishSignIn(jar: jar, key: key, persistedID: known?.identity?.dataSyncID, epoch: epoch)
                 return outcome
             } catch {
-                session.restore(previous)
+                // A sign-out or removal that happened meanwhile has already ended the session: putting the old cookies back would undo it.
+                if epoch == authEpoch { session.restore(previous) }
                 throw mapped(error) { YTMAccountError.signInFailed($0) }
             }
         }
     }
 
     /// Steps 3 to 7 of a sign-in, with the candidate cookie already installed. Throws without touching stored state.
-    private func finishSignIn(jar: YTMCookieJar, key: String, persistedID: String?) async throws -> SignInOutcome {
+    private func finishSignIn(jar: YTMCookieJar, key: String, persistedID: String?, epoch: Int) async throws -> SignInOutcome {
         guard let header = try await api.menu() else { throw YTMAccountError.notAuthenticated }
+        try ensureUnchanged(epoch)
         if let v = header.visitorData { session.setVisitorData(v) }
-        let rows = (try? await api.channels()) ?? []   // not fatal: an ordinary single-channel account
+        // Not fatal when it fails: an ordinary single-channel account. A cancelled sign-in must stop here, though, not carry on with no rows.
+        let rows: [YTMIdentityRow]
+        do { rows = try await api.channels() } catch is CancellationError { throw CancellationError() } catch { rows = [] }
+        try Task.checkCancellation()
+        try ensureUnchanged(epoch)
         let decision = YTMChannelDecision.decide(header: header, rows: rows, persistedID: persistedID)
         switch decision {
         case .selectionRequired:
@@ -185,12 +192,17 @@ final class YouTubeMusicAccountManager: YTMSessionGuard {
             return .selectionRequired
         case .validate(let id, let page, let multiple):
             guard let checked = try await api.menu(identity: id) else { throw YTMAccountError.notAuthenticated }
+            try ensureUnchanged(epoch)
             let ident = YTMChannelDecision.identity(header: checked, dataSyncID: id, pageID: page, hasMultiple: multiple)
             return commit(jar: jar, key: key, identity: ident)
         case .use(let ident):
             return commit(jar: jar, key: key, identity: ident)
         }
     }
+
+    /// Counts sign-outs, removals and cancellations. A sign-in or switch that was waiting on the network when one happened must not write anything back afterwards.
+    private var authEpoch = 0
+    private func ensureUnchanged(_ epoch: Int) throws { if epoch != authEpoch { throw YTMAccountError.accountChanged } }
 
     private func commit(jar: YTMCookieJar, key: String, identity: YTMIdentity) -> SignInOutcome {
         let visitor = session.current.visitorData
@@ -212,10 +224,12 @@ final class YouTubeMusicAccountManager: YTMSessionGuard {
             guard let rec = store.record(id), let cookie = store.cookie(for: id) else { throw YTMAccountError.accountSessionExpired }
             let previous = session.current
             let previousActive = store.activeID
+            let epoch = authEpoch
             session.activate(cookieHeader: cookie, visitorData: store.visitorData(for: id), dataSyncID: rec.identity?.dataSyncID,
                              pageID: rec.identity?.pageID)
             do {
                 guard let header = try await api.menu() else { throw YTMAccountError.accountSessionExpired }
+                try ensureUnchanged(epoch)
                 if let v = header.visitorData { session.setVisitorData(v); store.updateVisitor(id: id, value: v) }
                 store.setActive(id)
                 if rec.selectionPending {
@@ -228,8 +242,7 @@ final class YouTubeMusicAccountManager: YTMSessionGuard {
                 }
                 authChanged()
             } catch {
-                session.restore(previous)
-                store.setActive(previousActive)
+                if epoch == authEpoch { session.restore(previous); store.setActive(previousActive) }
                 let m = mapped(error) { YTMAccountError.switchFailed($0) }
                 if (m as? YTMAccountError) == .notAuthenticated { throw YTMAccountError.accountSessionExpired }
                 throw m
@@ -240,6 +253,7 @@ final class YouTubeMusicAccountManager: YTMSessionGuard {
     /// The person signed out: back to guest, and the signed-in account's saved session is deleted (its Keychain cookies, and Google's login in the
     /// sign-in web store), so nothing on this device can act as that account any more. Other saved accounts keep their sessions; nothing expires on a timer.
     func signOut() {
+        authEpoch += 1
         if let id = store.activeID { store.remove(id) }
         endSession()
         YTMWebSession.forgetSignIn()
@@ -248,13 +262,24 @@ final class YouTubeMusicAccountManager: YTMSessionGuard {
     /// Removing an account deletes its saved cookies and clears the sign-in web store, which may still hold that Google login.
     func remove(_ id: String) {
         let wasActive = store.activeID == id
+        // Only taking away the account in use ends a sign-in or switch in flight; another saved account going does not touch it.
+        if wasActive { authEpoch += 1 }
         store.remove(id)
-        YTMWebSession.forgetSignIn()
+        if wasActive { YTMWebSession.forgetSignIn() } else {
+            // The web store holds one Google login. Another account going must not take the one in use down with it: it is cleared only when it is the removed one's.
+            Task { if Self.shouldForgetWebSignIn(removed: id, wasActive: false, webAccountKey: await YTMWebSession.currentJar().accountKey) { YTMWebSession.forgetSignIn() } }
+        }
         if wasActive { endSession() } else { publish() }
+    }
+
+    /// Whether removing `removed` must clear the shared sign-in web store.
+    nonisolated static func shouldForgetWebSignIn(removed: String, wasActive: Bool, webAccountKey: String?) -> Bool {
+        wasActive || webAccountKey == removed
     }
 
     /// Cancels a multi-channel sign-in that never got its channel: the half-finished account and its web login are removed.
     func cancelPendingSignIn() {
+        authEpoch += 1
         if let a = active, a.selectionPending { store.remove(a.id) }
         endSession()
         YTMWebSession.forgetSignIn()
@@ -291,16 +316,19 @@ final class YouTubeMusicAccountManager: YTMSessionGuard {
             guard let a = active, let jar = session.jar else { throw YTMAccountError.signedOut }
             let previous = session.current
             let wasPending = a.selectionPending
+            let epoch = authEpoch
             session.setHeld(false)
             do {
                 let rows = try await api.channels()
+                try ensureUnchanged(epoch)
                 guard let row = rows.first(where: { $0.selectionKey == key }) else { throw YTMAccountError.channelUnavailable }
                 guard let checked = try await api.menu(identity: row.id) else { throw YTMAccountError.notAuthenticated }
+                try ensureUnchanged(epoch)
                 let ident = YTMChannelDecision.identity(header: checked, dataSyncID: row.id, pageID: row.pageID, hasMultiple: rows.count > 1)
                 _ = commit(jar: jar, key: a.id, identity: ident)
                 notice = wasPending ? "Signed in as \(ident.name)" : "Switched to \(ident.name)"
             } catch {
-                session.restore(previous)
+                if epoch == authEpoch { session.restore(previous) }
                 throw mapped(error) { YTMAccountError.switchFailed($0) }
             }
         }

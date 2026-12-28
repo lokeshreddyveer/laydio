@@ -416,7 +416,9 @@ struct MusicBrainzSource: MusicMetadataSource {
             return b
         case "artistDiscography":
             guard let id = r.param("mbid") else { throw MusicSourceError.badRequest("mbid") }
-            return MusicBrainzParser.discography(try await get("release-group", ["artist": id, "limit": "100", "type": "album|ep|single"]), artist: .external(.person, ExternalID(.mbid, id)), retrievedAt: now)
+            // A band holds its MusicBrainz id under the group kind: the albums only bind to it when the reference carries that kind.
+            let kind = r.param("kind").flatMap(MusicEntityKind.init(slug:)).flatMap { $0.isAgent ? $0 : nil } ?? .person
+            return MusicBrainzParser.discography(try await get("release-group", ["artist": id, "limit": "100", "type": "album|ep|single"]), artist: .external(kind, ExternalID(.mbid, id)), retrievedAt: now)
         case MusicFacet.artist:
             guard let id = r.param("mbid") else { throw MusicSourceError.badRequest("mbid") }
             guard let b = MusicBrainzParser.artist(try await get("artist/" + id, ["inc": "url-rels+aliases+genres+artist-rels"]), retrievedAt: now) else { throw MusicError.network("unexpected reply") }

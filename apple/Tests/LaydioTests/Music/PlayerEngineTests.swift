@@ -938,8 +938,10 @@ struct ShortcutTests {
         #expect(MusicShortcutTable.action(for: key("l", cmd: true)) == .like)
         #expect(MusicShortcutTable.action(for: key("m", cmd: true, shift: true)) == .mute)
         #expect(MusicShortcutTable.action(for: key("m", cmd: true)) == nil)
-        #expect(MusicShortcutTable.action(for: key(".", cmd: true)) == .volumeUp)
-        #expect(MusicShortcutTable.action(for: key(",", cmd: true)) == .volumeDown)
+        #expect(MusicShortcutTable.action(for: key(">", cmd: true, shift: true)) == .volumeUp)
+        #expect(MusicShortcutTable.action(for: key("<", cmd: true, shift: true)) == .volumeDown)
+        #expect(MusicShortcutTable.action(for: key(",", cmd: true)) == nil, "Command+Comma opens Settings")
+        #expect(MusicShortcutTable.action(for: key(".", cmd: true)) == nil, "Command+Period cancels")
         #expect(MusicShortcutTable.action(for: key("k", cmd: true)) == .search)
         #expect(MusicShortcutTable.action(for: key("e", cmd: true)) == .toggleNowPlaying)
         #expect(MusicShortcutTable.action(for: key("/", cmd: true)) == .showShortcuts)
@@ -950,6 +952,7 @@ struct ShortcutTests {
 
     @Test func guardsKeepTypingAndOtherControlsSafe() {
         #expect(MusicShortcutTable.action(for: key(" ", typing: true)) == nil)
+        #expect(MusicShortcutTable.action(for: key("", code: 124, cmd: true, typing: true)) == nil, "Command+Right moves the cursor in a text field")
         #expect(MusicShortcutTable.action(for: key("", code: 123, arrowOwner: true)) == nil)
         #expect(MusicShortcutTable.action(for: key("", code: 123, playing: false)) == nil)
         #expect(MusicShortcutTable.action(for: key(" ", shift: true)) == nil)

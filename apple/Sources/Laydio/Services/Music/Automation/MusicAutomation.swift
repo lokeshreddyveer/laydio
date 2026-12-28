@@ -59,7 +59,6 @@ enum MusicCommandName: String, CaseIterable, Sendable, Hashable {
         switch self {
         case .nowPlaying: .read
         case .playLiked, .playLikedShuffled, .playPlaylist, .playSong, .playArtist, .startRadio: .library
-        case .identifySong: .navigate
         case .openListenNow, .openExplore, .openSearch, .openLibrary, .openRadio, .openDownloads, .openRecentlyAdded: .navigate
         default: .control
         }

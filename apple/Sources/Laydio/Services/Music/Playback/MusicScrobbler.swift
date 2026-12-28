@@ -77,6 +77,13 @@ final class MusicScrobbler {
     }
     private var masterOn: Bool { isAllowed && library.settings.scrobbleEnabled }
 
+    /// Sends that have been started and not finished.
+    @ObservationIgnored private var inflight: [UUID: Task<Void, Never>] = [:]
+    /// Returns once every send started so far has finished, so a test can check that something was NOT sent without guessing how long to wait.
+    func idle() async {
+        while let t = inflight.values.first { await t.value }
+    }
+
     // MARK: hooks from the player
 
     func started(_ t: MusicTrack) {
@@ -212,13 +219,15 @@ final class MusicScrobbler {
             let send = operation(for: p, kind: kind, payload: payload, cleanedTrack: out)
             if id == "lastfm" || id == "listenbrainz", !(id == "lastfm" ? lastFM.isConnected : listenBrainz.isConnected) { continue }
             let sleep = self.sleep
-            Task { [weak self] in
+            let key = UUID()
+            inflight[key] = Task { [weak self] in
                 do {
                     try await Self.retrying(sleep: sleep, send)
                     self?.succeeded(id)
                 } catch {
                     self?.failed(id: id, name: name, title: cleaned.title, error: error)
                 }
+                self?.inflight[key] = nil
             }
         }
     }

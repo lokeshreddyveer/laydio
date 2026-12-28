@@ -150,6 +150,22 @@ private enum GraphScaleFixture {
         try await h.withWriter { _ in }
     }
 
+    @Test func aFullStoreMakesRoomForItselfInsteadOfRefusingForGood() async throws {
+        let clock = GraphTestClock()
+        var limits = MusicGraphLimits.standard
+        let (probe, pdir) = T.makeStore(); defer { T.cleanup(pdir) }
+        try await GraphScaleFixture.build(probe, edges: 60_000)
+        let full = try await probe.counts().bytes
+        limits.targetBytes = full / 4; limits.hardStopBytes = full / 2
+        let (s, dir) = T.makeStore(clock: clock, limits: limits); defer { T.cleanup(dir) }
+        try await GraphScaleFixture.build(s, edges: 60_000)
+        #expect(try await s.counts().bytes > limits.hardStopBytes)
+        clock.advance(400 * 86_400)
+        // No one calls evict(): the write itself has to free the space.
+        _ = try await s.upsert(T.recording("Fresh song", uid: "p:fresh"))
+        #expect(try await s.counts().bytes <= limits.hardStopBytes)
+    }
+
     @Test func staleEntitiesGoFirstAndOnlyWhenOverTheLimit() async throws {
         let clock = GraphTestClock()
         var limits = MusicGraphLimits.standard; limits.maxEdges = 150

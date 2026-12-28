@@ -35,7 +35,7 @@ private func track(_ n: Int = 1, title: String = "Song", seconds: Int64 = 200) -
 
 @MainActor
 private func service(_ mode: FakeMode?, overall: Double = 1.5) -> MusicLyricsService {
-    let reg = MusicRegistry(defaults: UserDefaults(suiteName: "lyr.\(UUID().uuidString)")!)
+    let reg = MusicRegistry(defaults: TestDefaults.make("lyr.\(UUID().uuidString)")!)
     if let mode {
         let p = FakeLyricsSource(mode: mode)
         reg.register(p)

@@ -15,7 +15,13 @@ enum MusicCreditRole: String, Codable, Hashable, Sendable, CaseIterable {
 }
 
 /// How specific a credit is: on the song, on the album, or only on the film the music belongs to.
-enum MusicCreditLevel: String, Codable, Hashable, Sendable { case track, album, film }
+enum MusicCreditLevel: String, Codable, Hashable, Sendable {
+    case track, album, film
+    /// A level a newer build added reads as the song's own, so an older build never loses the credit.
+    init(from decoder: Decoder) throws {
+        self = MusicCreditLevel(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .track
+    }
+}
 
 /// One credited name exactly as a provider sent it.
 struct MusicCredit: Codable, Hashable, Sendable {

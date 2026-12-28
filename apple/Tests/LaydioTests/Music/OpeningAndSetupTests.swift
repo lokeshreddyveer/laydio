@@ -28,7 +28,7 @@ struct OpeningAndSetupTests {
     }
 
     @Test func theOpeningIsRecordedOnceAndOnlyThenIsItNoLongerFirst() {
-        let d = UserDefaults(suiteName: "opening-test-" + UUID().uuidString)!
+        let d = TestDefaults.make("opening-test-" + UUID().uuidString)!
         #expect(LaydioOpeningLaunch.isFirstLaunch(d))
         LaydioOpeningLaunch.markSeen(d)
         #expect(!LaydioOpeningLaunch.isFirstLaunch(d))
@@ -49,10 +49,10 @@ struct OpeningAndSetupTests {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("setup-wiring-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let suite = "setup.wiring.\(UUID().uuidString)"
-        let h = MusicHub(directory: root, defaults: UserDefaults(suiteName: suite)!)
+        let h = MusicHub(directory: root, defaults: TestDefaults.make(suite)!)
         h.library.settings.consentDone = true
         h.player.stopAndClear()
-        return (h, { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite); try? FileManager.default.removeItem(at: root) })
+        return (h, { TestDefaults.make(suite)?.removePersistentDomain(forName: suite); try? FileManager.default.removeItem(at: root) })
     }
 
     private func song(_ id: String) -> MusicTrack { MusicTrack(id: id, providerID: "pp", title: "Song " + id, durationMs: 200_000, artists: []) }

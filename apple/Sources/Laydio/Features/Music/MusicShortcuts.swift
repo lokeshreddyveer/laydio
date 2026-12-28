@@ -98,11 +98,12 @@ enum MusicShortcutTable {
         // Mute needs Shift on a Mac (Cmd+M minimises); the shortcuts list is Cmd+/ because Cmd+H hides the app.
         if mac, e.shift, c == "m" { return .mute }
         if !mac, !e.shift, c == "m" { return .mute }
-        if c == ">" || c == "." { return .volumeUp }
-        if c == "<" || c == "," { return .volumeDown }
+        // Command+Comma is the system's Settings shortcut and Command+Period cancels, so only the shifted pair (> and <) is taken.
+        if c == ">" { return .volumeUp }
+        if c == "<" { return .volumeDown }
         if e.shift { return nil }
-        // Command+F is Search (the main view binds it), so Next lives on Command+Right Arrow.
-        if e.keyCode == keyRight { return .next }
+        // Command+F is Search (the main view binds it), so Next lives on Command+Right Arrow. In a text field that key moves the cursor to the end of the line.
+        if e.keyCode == keyRight { return e.typing ? nil : .next }
         switch c {
         case "d": return .previous
         case "s": return .shuffle
@@ -384,7 +385,8 @@ final class MusicGlobalHotkeys {
             var hk = EventHotKeyID()
             let r = GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil,
                                       MemoryLayout<EventHotKeyID>.size, nil, &hk)
-            if r == noErr { let id = hk.id; DispatchQueue.main.async { MainActor.assumeIsolated { MusicGlobalHotkeys.shared.fire(id) } } }
+            guard r == noErr, hk.signature == OSType(0x4D555348) else { return OSStatus(eventNotHandledErr) }   // not one of these keys: the other handler gets it
+            let id = hk.id; DispatchQueue.main.async { MainActor.assumeIsolated { MusicGlobalHotkeys.shared.fire(id) } }
             return noErr
         }, 1, &spec, nil, &eventHandler)
         handlerInstalled = status == noErr

@@ -76,13 +76,22 @@ final class LaydioPhoneBridge {
         return out
     }
 
+    /// No disk cache: a signed cover address of one of the person's servers must not be kept in the app's shared URL cache.
+    private nonisolated static let coverSession: URLSession = {
+        let c = URLSessionConfiguration.ephemeral
+        c.urlCache = nil; c.requestCachePolicy = .reloadIgnoringLocalCacheData; c.timeoutIntervalForRequest = 15
+        return URLSession(configuration: c)
+    }()
+
     /// A small cover for the widgets and the watch: fetched once per song, 300 pixels wide.
     private func loadArtwork(for t: MusicTrack, hub: MusicHub) {
-        guard let s = t.thumbnails.best(minSide: 300) ?? t.album?.thumbnails.best(minSide: 300), let url = URL(string: s) else { return }
+        guard let s = t.thumbnails.best(minSide: 300) ?? t.album?.thumbnails.best(minSide: 300), let stored = URL(string: s) else { return }
+        // A cover of one of the person's own servers is kept without its login; it is signed here for this one request.
+        let url = stored.scheme == SubsonicCoverAddress.scheme ? (SubsonicServers.signedCover(stored) ?? stored) : stored
         let uid = t.uid
         Task { @MainActor [weak self] in
             let data = await Task.detached(priority: .utility) { () -> Data? in
-                guard let (d, _) = try? await URLSession.shared.data(from: url), let img = UIImage(data: d) else { return nil }
+                guard let (d, _) = try? await Self.coverSession.data(from: url), let img = UIImage(data: d) else { return nil }
                 let side: CGFloat = 300
                 let scale = min(1, side / max(img.size.width, img.size.height))
                 let size = CGSize(width: img.size.width * scale, height: img.size.height * scale)

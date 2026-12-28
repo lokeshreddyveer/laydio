@@ -155,7 +155,7 @@ struct MusicHomePage: View {
     private func note(for mode: HomeFeed.Mode) -> (symbol: String, text: String)? {
         switch mode {
         #if os(iOS)
-        case .offline: ("wifi.slash", Localized.string("You are offline. Showing what is on this Mac."))
+        case .offline: ("wifi.slash", Localized.string("You are offline. Showing what is on this device."))
         #else
         case .offline: ("wifi.slash", Localized.string("You are offline. Showing what is on this Mac."))
         #endif

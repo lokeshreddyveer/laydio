@@ -9,6 +9,8 @@ final class MusicLanguageModel {
     private(set) var data = MusicLanguageHubData()
     private(set) var loading = true
     private var started = false
+    /// A tap on Try again while a reload is running does not start another.
+    private var reloadGate = OneAtATime()
 
     init(language: MusicLanguage) { self.language = language }
 
@@ -22,6 +24,8 @@ final class MusicLanguageModel {
     }
 
     func reload(hub: MusicHub) async {
+        guard reloadGate.begin() else { return }
+        defer { reloadGate.finish() }
         // Try again asks the sources again: the kept release pool of this language is let go first.
         if let id = hub.registry.searchableMetadata?.info.id { await MusicFreshPoolStore.shared.forget(MusicLanguageHub.poolKey(providerID: id, language: language, sourcesOn: hub.registry.enabledIDs)) }
         data = MusicLanguageHubData(); loading = true
@@ -83,6 +87,7 @@ struct MusicLanguagePage: View {
     @State private var model: MusicLanguageModel
     @State private var expanded: Set<String> = []
     @State private var gridWidth: CGFloat = 0
+    @State private var openingPerson = false
     @Environment(\.musicLayoutClass) private var cls
 
     init(hub: MusicHub, language: MusicLanguage) {
@@ -218,7 +223,11 @@ struct MusicLanguagePage: View {
     }
 
     private func personCard(_ p: MusicLangPerson, caption: String) -> some View {
-        MusicGraphCastCard(name: p.person.name, roleCaption: caption, imageRef: p.person.photoURL, detail: Localized.plural(p.films, one: "%@ film", other: "%@ films")) { Task { await open(p) } }
+        MusicGraphCastCard(name: p.person.name, roleCaption: caption, imageRef: p.person.photoURL, detail: Localized.plural(p.films, one: "%@ film", other: "%@ films")) {
+            guard !openingPerson else { return }
+            openingPerson = true
+            Task { await open(p); openingPerson = false }
+        }
     }
 
     /// An actor opens their page; a composer or director opens their artist page on the music source when it has one, else the songs found under their name.

@@ -16,6 +16,7 @@ struct MusicSoundtrackPage: View {
     @State private var page: MusicSoundtrackPageModel
     @State private var extras: MusicAlbumExtrasModel
     @State private var tab: MusicAlbumPill
+    @State private var seenRevision: Int?
     private let memoryKey: String
     @Environment(\.musicLayoutClass) private var layoutClass
 
@@ -100,11 +101,14 @@ struct MusicSoundtrackPage: View {
             }
         }
         .onAppear { page.start(); extras.loadVersions() }
-        .onDisappear { page.stop(); extras.stop() }
+        .onDisappear { page.stop(); extras.stop(); seenRevision = nil }
         .task(id: page.providerAlbum?.uid ?? "") { extras.loadInfo(provider: page.providerAlbum, force: true) }
         // The graph changed under the page (enrichment landed): the model refreshes its sections; the singer lines of the rows follow.
         .task(id: MusicEntityRuntime.shared.store.revision) {
             page.refineSingers()
+            // The first run is the page opening: onAppear and the task above have just started these reads, so starting them again only cancels them.
+            guard seenRevision != nil else { seenRevision = MusicEntityRuntime.shared.store.revision; return }
+            seenRevision = MusicEntityRuntime.shared.store.revision
             // Enrichment adds editions, facts and the album concept after the page opened: read them again (quietly, so the choices stay available).
             try? await Task.sleep(nanoseconds: 600_000_000)
             guard !Task.isCancelled else { return }

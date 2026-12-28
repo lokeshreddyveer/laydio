@@ -396,4 +396,46 @@ struct RelatedSongsAndModelTests {
         #expect(model.artists.value?.map(\.credited.name) == ["Fast Singer"])
         #expect(model.artists.value?.first?.artist?.id == "f1")
     }
+
+    @MainActor @Test func oneSearchServesEveryAskForTheSameSongAtOnce() async throws {
+        var main = FakeMeta(id: "main")
+        let tune = song("m1", "Some Song", by: [artistRef("Some Singer")], provider: "main")
+        main.songHits = [tune]
+        let resolver = MusicRelatedResolver(environment: environment([main]))
+        let playing = song("a", "Some Song", by: [artistRef("Some Singer")])
+        async let one = resolver.matchedSong(for: playing)
+        async let two = resolver.matchedSong(for: playing)
+        async let three = resolver.matchedSong(for: playing)
+        async let four = resolver.matchedSong(for: playing)
+        let all = await [one, two, three, four]
+        #expect(all.allSatisfy { $0?.track.id == "m1" })
+        #expect(main.tally.count("main.searchTracks") == 1)
+    }
+
+    @MainActor @Test func anUnresolvedSongIsAskedAgainOnlyAfterTheShortLifeEnds() async throws {
+        let main = FakeMeta(id: "main")        // knows nothing
+        let resolver = MusicRelatedResolver(environment: environment([main]), degradedLife: 0.2)
+        let playing = song("a", "Lost Song", by: [artistRef("Nobody")])
+        _ = await resolver.matchedSong(for: playing)
+        _ = await resolver.matchedSong(for: playing)
+        #expect(main.tally.count("main.searchTracks") == 1)       // inside the short life: the cached "nothing"
+        try await Task.sleep(nanoseconds: 350_000_000)
+        _ = await resolver.matchedSong(for: playing)
+        #expect(main.tally.count("main.searchTracks") == 2)       // after it: asked again
+    }
+
+    @MainActor @Test func theLastAskerLeavingStopsTheSearch() async throws {
+        var main = FakeMeta(id: "main")
+        main.delays["slow"] = 5
+        let resolver = MusicRelatedResolver(environment: environment([main]))
+        let playing = song("a", "Some Song", by: [artistRef("Some Singer")])
+        let ask = Task { await resolver.matchedSong(for: playing) }
+        try await Task.sleep(nanoseconds: 100_000_000)
+        ask.cancel()
+        _ = await ask.value
+        // a later ask for the same song starts its own search instead of waiting on a leftover one
+        let again = await resolver.matchedSong(for: playing)
+        #expect(again == nil)
+        #expect(main.tally.count("main.searchTracks") >= 1)
+    }
 }

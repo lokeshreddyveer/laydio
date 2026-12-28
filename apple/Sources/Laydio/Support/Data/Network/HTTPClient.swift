@@ -54,9 +54,9 @@ final class HTTPClient: @unchecked Sendable {
     }
 
     /// The same exchange, with the whole response so a caller can read headers (a retry hint, for one).
-    func exchangeWithResponse(_ request: URLRequest, maxBytes: Int = 8_000_000) async throws -> (data: Data, response: HTTPURLResponse?) {
+    func exchangeWithResponse(_ request: URLRequest, maxBytes: Int = 8_000_000, allowRedirect: (@Sendable (URL) -> Bool)? = nil) async throws -> (data: Data, response: HTTPURLResponse?) {
         // Read as a stream and stop at the limit, so a hostile server cannot make the app hold more than that; a redirect to another host drops the logins we sent.
-        let (chunks, response) = try await HTTPChunkStream.open(TransportSecurity.secured(request), session: session)
+        let (chunks, response) = try await HTTPChunkStream.open(TransportSecurity.secured(request), session: session, allowRedirect: allowRedirect)
         if response.expectedContentLength > Int64(maxBytes) { chunks.cancel(); throw NetworkError.tooLarge(limit: Int64(maxBytes)) }
         var data = Data()
         if response.expectedContentLength > 0 { data.reserveCapacity(Int(response.expectedContentLength)) }
@@ -146,7 +146,7 @@ private final class DownloadDelegate: NSObject, URLSessionDownloadDelegate, @unc
 
     /// A redirect to another host, port or scheme repeats the request without the logins we sent (see RedirectPolicy).
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
-        completionHandler(RedirectPolicy.sanitized(request, after: task.originalRequest ?? request))
+        completionHandler(RedirectPolicy.next(request, after: task.originalRequest ?? request))
     }
 
     init(maxBytes: Int64, progress: (@Sendable (Int64, Int64?) -> Void)?) {
@@ -207,6 +207,6 @@ final class CheckedRedirectGuard: NSObject, URLSessionTaskDelegate, @unchecked S
     init(allow: (@Sendable (URL) -> Bool)?) { self.allow = allow }
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
         if let allow, let u = request.url, !allow(u) { completionHandler(nil); return }
-        completionHandler(RedirectPolicy.sanitized(request, after: task.originalRequest ?? request))
+        completionHandler(RedirectPolicy.next(request, after: task.originalRequest ?? request))
     }
 }

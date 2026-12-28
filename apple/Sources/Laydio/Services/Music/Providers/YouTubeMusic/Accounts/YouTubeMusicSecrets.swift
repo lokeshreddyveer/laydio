@@ -7,6 +7,12 @@ protocol YTMSecretStore: Sendable {
     func get(_ key: String) -> String?
     func set(_ value: String, for key: String)
     func remove(_ key: String)
+    /// true or false when the store could answer, nil when it could not (a locked or unreadable Keychain): only false means the secret is gone.
+    func exists(_ key: String) -> Bool?
+}
+
+extension YTMSecretStore {
+    func exists(_ key: String) -> Bool? { get(key) != nil }
 }
 
 struct YTMKeychainSecretStore: YTMSecretStore {
@@ -15,6 +21,7 @@ struct YTMKeychainSecretStore: YTMSecretStore {
     func get(_ key: String) -> String? { keychain.read(key) }
     func set(_ value: String, for key: String) { keychain.write(key, value) }
     func remove(_ key: String) { keychain.remove(key) }
+    func exists(_ key: String) -> Bool? { keychain.exists(key) }
 }
 
 final class YTMMemorySecretStore: YTMSecretStore, @unchecked Sendable {

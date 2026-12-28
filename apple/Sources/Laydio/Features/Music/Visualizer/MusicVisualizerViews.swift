@@ -3,12 +3,33 @@ import SwiftUI
 import AppKit
 #endif
 
+/// Which visualizers are on screen, by token. Beginning or ending twice for one token does nothing, so a window that is closed can end its own use
+/// without the canvas's disappearance counting it a second time.
+struct MusicVisualizerUseCounter: Equatable {
+    private(set) var active: Set<UUID> = []
+    var isEmpty: Bool { active.isEmpty }
+    /// The tap runs while something is on screen and the preferences allow a visualizer.
+    func tapShouldRun(allowed: Bool) -> Bool { allowed && !active.isEmpty }
+    mutating func begin(_ token: UUID) { active.insert(token) }
+    mutating func end(_ token: UUID) { active.remove(token) }
+}
+
 /// Counts the visualizers on screen; the audio tap is on only while at least one is.
 @MainActor
 enum MusicVisualizerUse {
-    private static var count = 0
-    static func begin(_ hub: MusicHub) { count += 1; if !MusicListeningModes.profile.noVisualizer, !MusicAccessibilityPrefs.visualizersDisabled { hub.player.setVisualizer(true) } }
-    static func end(_ hub: MusicHub) { count = max(0, count - 1); if count == 0 { hub.player.setVisualizer(false) } }
+    private static var counter = MusicVisualizerUseCounter()
+    static func begin(_ hub: MusicHub, token: UUID) {
+        counter.begin(token)
+        refresh(hub)
+    }
+    static func end(_ hub: MusicHub, token: UUID) {
+        counter.end(token)
+        refresh(hub)
+    }
+    /// Puts the tap in line with what is on screen and what the preferences allow now; also called when a preference changes while a visualizer is open.
+    static func refresh(_ hub: MusicHub) {
+        hub.player.setVisualizer(counter.tapShouldRun(allowed: !MusicListeningModes.profile.noVisualizer && !MusicAccessibilityPrefs.visualizersDisabled))
+    }
 }
 
 /// Keeps the recent columns of the spectrogram.
@@ -25,6 +46,11 @@ struct MusicVisualizerCanvas: View {
     var sensitivity: Double
     var smoothing: Double
     var fps: Int
+    /// A window passes its own token so that closing it ends its use even if the canvas is never told it left.
+    var useToken: UUID?
+    @State private var ownToken = UUID()
+    /// Read through the app's storage so the canvas redraws, and the tap follows, when the setting changes while it is open.
+    @AppStorage(MusicAccessibilityPrefs.noVisualizerKey, store: .app) private var neverShow = false
     @State private var analyzer = MusicVisualizerAnalyzer()
     @State private var history = MusicSpectrogramHistory()
     @Environment(\.laydioAccent) private var accent
@@ -42,8 +68,9 @@ struct MusicVisualizerCanvas: View {
             }
         }
         .background(Color.black.opacity(0.0))
-        .onAppear { MusicVisualizerUse.begin(hub) }
-        .onDisappear { MusicVisualizerUse.end(hub) }
+        .onAppear { MusicVisualizerUse.begin(hub, token: useToken ?? ownToken) }
+        .onDisappear { MusicVisualizerUse.end(hub, token: useToken ?? ownToken) }
+        .onChange(of: !MusicListeningModes.profile.noVisualizer && !neverShow) { _, _ in MusicVisualizerUse.refresh(hub) }
         .accessibilityLabel(Localized.string("Music visualizer"))
     }
 
@@ -157,11 +184,11 @@ struct MusicVisualizerSheet: View {
                 .clipShape(RoundedRectangle(cornerRadius: MusicCorner.card))
             if hub.player.current == nil { Text(Localized.string("Play a song to see it move.")).font(Typography.caption).foregroundStyle(ColorTokens.textSecondary) }
             HStack(spacing: MusicSpace.sm) {
-                Picker("", selection: $modeRaw) { ForEach(MusicVisualizerMode.allCases) { Text($0.title).tag($0.rawValue) } }.labelsHidden().fixedSize().atlas("control.music.visualizerMode")
-                Picker("", selection: $colourRaw) {
+                Picker(Localized.string("Style"), selection: $modeRaw) { ForEach(MusicVisualizerMode.allCases) { Text($0.title).tag($0.rawValue) } }.labelsHidden().fixedSize().atlas("control.music.visualizerMode")
+                Picker(Localized.string("Colours"), selection: $colourRaw) {
                     Text(Localized.string("Theme")).tag("theme"); Text(Localized.string("Fire")).tag("fire"); Text(Localized.string("Ocean")).tag("ocean"); Text(Localized.string("Mono")).tag("mono")
                 }.labelsHidden().fixedSize().atlas("control.music.visualizerColour")
-                Picker("", selection: $fps) { ForEach(MusicVisualizerPrefs.fpsChoices, id: \.self) { Text(Localized.string("%@ frames a second", String($0))).tag($0) } }.labelsHidden().fixedSize().atlas("control.music.visualizerFPS")
+                Picker(Localized.string("Frame rate"), selection: $fps) { ForEach(MusicVisualizerPrefs.fpsChoices, id: \.self) { Text(Localized.string("%@ frames a second", String($0))).tag($0) } }.labelsHidden().fixedSize().atlas("control.music.visualizerFPS")
                 Menu(Localized.string("Presets")) {
                     ForEach(MusicVisualizerPreset.builtIn) { p in
                         Button(Localized.string(p.name)) { modeRaw = p.mode; colourRaw = p.colour.rawValue; sensitivity = p.sensitivity; smoothing = p.smoothing }.atlas("control.music.visualizerPreset")
@@ -195,6 +222,7 @@ struct MusicVisualizerSheet: View {
 @MainActor
 enum MusicVisualizerWindows {
     private static var windows: [NSWindow] = []
+    private static var closers: [MusicVisualizerWindowCloser] = []
 
     static func open(hub: MusicHub, mode: MusicVisualizerMode, colour: MusicVisualizerPreset.Colour, sensitivity: Double, smoothing: Double, fps: Int, secondDisplay: Bool) {
         let screens = NSScreen.screens
@@ -205,12 +233,32 @@ enum MusicVisualizerWindows {
         w.titlebarAppearsTransparent = true
         w.isReleasedWhenClosed = false
         w.backgroundColor = .black
-        w.contentView = NSHostingView(rootView: MusicVisualizerCanvas(hub: hub, mode: mode, colour: colour, sensitivity: sensitivity, smoothing: smoothing, fps: fps).background(Color.black).ignoresSafeArea())
+        let token = UUID()
+        w.contentView = NSHostingView(rootView: MusicVisualizerCanvas(hub: hub, mode: mode, colour: colour, sensitivity: sensitivity, smoothing: smoothing, fps: fps, useToken: token).background(Color.black).ignoresSafeArea())
+        // A closed window ends its use of the audio tap whether or not SwiftUI reports the canvas gone, and lets go of its views.
+        let closer = MusicVisualizerWindowCloser { [weak w] in
+            MusicVisualizerUse.end(hub, token: token)
+            w?.contentView = nil
+            windows.removeAll { $0 === w }
+            closers.removeAll { $0.window === w }
+        }
+        closer.window = w
+        w.delegate = closer
+        closers.append(closer)
         w.setFrame(frame, display: true)
         w.makeKeyAndOrderFront(nil)
         if !secondDisplay { w.toggleFullScreen(nil) }
         windows.removeAll { !$0.isVisible }
         windows.append(w)
     }
+}
+
+/// Tells the visualizer windows when one is closed (an `NSWindow` keeps its delegate weakly, so the windows list also holds these).
+@MainActor
+final class MusicVisualizerWindowCloser: NSObject, NSWindowDelegate {
+    weak var window: NSWindow?
+    private let onClose: () -> Void
+    init(onClose: @escaping () -> Void) { self.onClose = onClose }
+    func windowWillClose(_ notification: Notification) { onClose() }
 }
 #endif

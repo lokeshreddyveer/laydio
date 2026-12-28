@@ -320,7 +320,11 @@ enum MusicAlbumExport {
     }
 
     static func csv(items: [MusicAlbumTrackItem]) -> String {
-        func q(_ s: String) -> String { "\"" + s.replacingOccurrences(of: "\"", with: "\"\"") + "\"" }
+        // A provider's title may start with = + - @, which a spreadsheet would run as a formula; a leading ' keeps it text.
+        func q(_ s: String) -> String {
+            let risky = s.first.map { "=+-@\t\r".contains($0) } ?? false
+            return "\"" + (risky ? "'" : "") + s.replacingOccurrences(of: "\"", with: "\"\"") + "\""
+        }
         var rows = ["disc,number,title,artists,duration_seconds"]
         for i in items { rows.append([String(i.disc ?? 1), String(i.number), q(i.title), q(i.artistLine), String(i.durationMs / 1000)].joined(separator: ",")) }
         return rows.joined(separator: "\n") + "\n"

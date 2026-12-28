@@ -104,13 +104,14 @@ enum MusicID3LyricFrames {
     static func syncsafe(_ n: Int) -> [UInt8] { [UInt8((n >> 21) & 0x7F), UInt8((n >> 14) & 0x7F), UInt8((n >> 7) & 0x7F), UInt8(n & 0x7F)] }
 
     /// A frame with a header for tag version 3 (plain sizes) or 4 (syncsafe sizes).
-    static func frame(_ id: String, _ payload: Data, version: Int) -> Data {
+    /// `flags` are the two format-flag bytes of the frame; a frame that is copied from a tag keeps its own (compression, unsynchronisation, a length prefix and the like change what its payload means).
+    static func frame(_ id: String, _ payload: Data, version: Int, flags: [UInt8] = [0, 0]) -> Data {
         var out = Data(id.utf8)
         let n = payload.count
         if version >= 4 { out.append(contentsOf: syncsafe(n)) } else {
             out.append(contentsOf: [UInt8((n >> 24) & 0xFF), UInt8((n >> 16) & 0xFF), UInt8((n >> 8) & 0xFF), UInt8(n & 0xFF)])
         }
-        out.append(contentsOf: [0, 0])
+        out.append(contentsOf: flags.count == 2 ? flags : [0, 0])
         return out + payload
     }
 
@@ -144,7 +145,7 @@ enum MusicID3LyricFrames {
 
     // MARK: reading frames
 
-    struct Frame { var id: String; var payload: [UInt8] }
+    struct Frame { var id: String; var payload: [UInt8]; var flags: [UInt8] = [0, 0] }
 
     /// Every frame of a tag body (versions 3 and 4; version 2 is left to the older reader).
     static func frames(inTag tag: Data) -> (version: Int, frames: [Frame])? {
@@ -166,7 +167,7 @@ enum MusicID3LyricFrames {
                 : Int(b[pos + 4]) << 24 | Int(b[pos + 5]) << 16 | Int(b[pos + 6]) << 8 | Int(b[pos + 7])
             let start = pos + 10
             guard n >= 0, start + n <= end else { break }
-            out.append(Frame(id: id, payload: Array(b[start..<start + n])))
+            out.append(Frame(id: id, payload: Array(b[start..<start + n]), flags: [b[pos + 8], b[pos + 9]]))
             pos = start + n
         }
         return (version, out)
@@ -215,7 +216,7 @@ enum MusicID3LyricFrames {
             for f in parsed.frames {
                 if f.id == "USLT" || f.id == "SYLT" { continue }
                 if f.id == "TXXX", appText(inTag: tagWith(f, version: version)) != nil { continue }
-                kept += frame(f.id, Data(f.payload), version: version)
+                kept += frame(f.id, Data(f.payload), version: version, flags: f.flags)
             }
         }
         let body = kept + frames(for: lyrics, version: version)

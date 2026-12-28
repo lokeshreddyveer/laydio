@@ -90,6 +90,17 @@ final class MusicTrackMarkStore {
         marks = (defaults.data(forKey: Self.key)).flatMap { try? JSONDecoder().decode([String: MusicTrackMark].self, from: $0) } ?? [:]
     }
 
+    /// Forgets every mark (part of wiping the person's listening data).
+    func removeAll() { marks = [:]; defaults.removeObject(forKey: Self.key) }
+
+    /// A song's file was renamed: its marks (skip points, loops) go with it.
+    func follow(_ moves: [String: String]) {
+        var taken: [String: MusicTrackMark] = [:]
+        for (old, new) in moves where old != new { if let m = marks.removeValue(forKey: old) { taken[new] = m } }
+        for (new, m) in taken { marks[new] = m }
+        if !taken.isEmpty, let d = try? JSONEncoder().encode(marks) { defaults.set(d, forKey: Self.key) }
+    }
+
     func mark(for uid: String) -> MusicTrackMark { marks[uid] ?? MusicTrackMark() }
 
     func edit(_ uid: String, _ change: (inout MusicTrackMark) -> Void) {

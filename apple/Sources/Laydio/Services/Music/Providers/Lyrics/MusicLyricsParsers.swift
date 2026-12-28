@@ -160,14 +160,14 @@ enum MusicLyricsParsers {
             secPart = sp[0]
             if sp.count == 2 { frac = String(sp[1]) }
         }
-        guard let sec = Int64(secPart), sec >= 0, frac.allSatisfy({ $0 >= "0" && $0 <= "9" }) else { return nil }
+        guard min < 100_000, let sec = Int64(secPart), sec >= 0, sec < 1_000_000, frac.allSatisfy({ $0 >= "0" && $0 <= "9" }) else { return nil }
         let padded = String((frac + "000").prefix(3))
         return min * 60_000 + sec * 1000 + (Int64(padded) ?? 0)
     }
 
     private static func offsetMs(_ tag: String) -> Int64? {
         guard tag.lowercased().hasPrefix("offset:") else { return nil }
-        return Int64(tag.dropFirst("offset:".count).trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "+", with: ""))
+        return Int64(tag.dropFirst("offset:".count).trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "+", with: "")).map { Swift.min(Swift.max($0, -600_000), 600_000) }
     }
 
     // MARK: TTML
@@ -212,11 +212,7 @@ enum MusicLyricsParsers {
             for k in ["lyrics", "lines", "element"] { if let a = d[k] as? [[String: Any]] { rows = a; break } }
         }
         guard let rows else { return nil }
-        func ms(_ any: Any?) -> Int64? {
-            if let n = any as? NSNumber { return n.int64Value }
-            if let s = any as? String { return Int64(s) ?? Double(s).map { Int64($0) } }
-            return nil
-        }
+        func ms(_ any: Any?) -> Int64? { MusicLyricsIO.int64(any) }
         var out: [MusicParsedLine] = []
         for r in rows {
             let t = (r["text"] as? String) ?? (r["words"] as? String) ?? (r["line"] as? String)

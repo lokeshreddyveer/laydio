@@ -22,6 +22,11 @@ import Testing
         #expect(f.ids.contains(ExternalID(.mbid, "22222222-2222-2222-2222-222222222222")) && f.ids.contains(ExternalID(.imdbName, "nm2111287")) && f.ids.contains(ExternalID(.wikidata, "Q444")))
     }
 
+    @Test func aTitleThatStartsWithQIsAWorkButABareIdIsNot() {
+        let w = MusicPersonWikidataParser.works(sparql: F.sparql([F.row("Q9", "Queen", rel: "composer", imdb: "tt1"), F.row("Q10", "Q12345", rel: "composer", imdb: "tt2")]))
+        #expect(w.map(\.title) == ["Queen"])
+    }
+
     @Test func worksQueryRefusesAnythingButAQID() {
         #expect(MusicPersonWikidataParser.worksQuery(qid: "Q444")?.contains("wd:Q444") == true)
         #expect(MusicPersonWikidataParser.worksQuery(qid: "Q1 } DROP") == nil)
@@ -119,5 +124,12 @@ import Testing
         #expect(MusicPersonIMDbParser.credits(html: "<html>captcha awswaf</html>").isEmpty)
         #expect(MusicIMDbParser.looksBlocked("<html>captcha awswaf</html>"))
         #expect(MusicPersonIMDbParser.nameHits(F.data("{\"d\":[{\"id\":\"nm2111287\",\"l\":\"G.V. Prakash Kumar\",\"s\":\"Composer, Vaathi\"},{\"id\":\"tt1\",\"l\":\"Film\"}]}")).map(\.id) == ["nm2111287"])
+    }
+}
+
+struct WikipediaSummaryPathTests {
+    @Test func aSlashInATitleIsEscaped() {
+        let path = "AC/DC".addingPercentEncoding(withAllowedCharacters: MusicPersonWikiInfoLoader.summaryPathAllowed)
+        #expect(path == "AC%2FDC")
     }
 }

@@ -42,7 +42,9 @@ enum MusicMP4Header {
                 case "trak", "mdia": walk(body..<(p + size))
                 case "mdhd":
                     // flags(4), creation, modification, timescale (4 each in version 0, 8+8+4 in version 1), then the duration.
+                    guard body + 24 <= p + size else { break }
                     let version = Int(data[base + body])
+                    if version == 1, body + 36 > p + size { break }
                     if version == 1 { zero(body + 24, 8) } else { zero(body + 16, 4) }
                 default: break
                 }

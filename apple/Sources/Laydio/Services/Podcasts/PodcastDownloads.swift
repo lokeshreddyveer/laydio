@@ -24,6 +24,7 @@ import Observation
     @ObservationIgnored private let directory: URL
     @ObservationIgnored private let download: @Sendable (URL, @escaping @Sendable (Int64, Int64?) -> Void) async throws -> URL
     @ObservationIgnored private var running: [String: Task<Void, Never>] = [:]
+    @ObservationIgnored private var runs: [String: UUID] = [:]
 
     init(directory: URL = PodcastDownloads.defaultDirectory,
          download: @escaping @Sendable (URL, @escaping @Sendable (Int64, Int64?) -> Void) async throws -> URL = PodcastDownloads.networkDownload) {
@@ -66,13 +67,13 @@ import Observation
     }
 
     func cancel(_ itemID: String) {
-        running[itemID]?.cancel(); running[itemID] = nil
+        running[itemID]?.cancel(); running[itemID] = nil; runs[itemID] = nil
         if items[itemID]?.state != .done { items[itemID] = nil; order.removeAll { $0 == itemID }; saveIndex() }
         pump()
     }
 
     func remove(_ itemID: String) {
-        running[itemID]?.cancel(); running[itemID] = nil
+        running[itemID]?.cancel(); running[itemID] = nil; runs[itemID] = nil
         try? FileManager.default.removeItem(at: file(itemID))
         items[itemID] = nil; order.removeAll { $0 == itemID }
         saveIndex(); pump()
@@ -88,41 +89,46 @@ import Observation
             item.state = .downloading(0)
             let fetch = download, target = file(id), url = item.ref.audioURL
             let box = WeakDownloads(self)
+            let run = UUID()
+            runs[id] = run   // only the run that is current may report back: a cancelled one finishing late must not touch the new download
             running[id] = Task { [weak self] in
                 // Progress arrives on the session's queue; it reaches the item only in steps of 2 % (a few dozen updates a file, never one per packet).
                 let step = ProgressStep()
                 do {
                     let temp = try await fetch(url) { done, total in
                         guard let total, total > 0, let f = step.next(Double(done) / Double(total)) else { return }
-                        Task { @MainActor in box.value?.progressed(id, f) }
+                        Task { @MainActor in box.value?.progressed(id, f, run: run) }
                     }
                     try Task.checkCancellation()
+                    guard self?.runs[id] == run else { try? FileManager.default.removeItem(at: temp); return }
                     let fm = FileManager.default
                     try? fm.removeItem(at: target)
                     try fm.moveItem(at: temp, to: target)
                     let size = (try? fm.attributesOfItem(atPath: target.path)[.size] as? Int64) ?? 0
-                    self?.finished(id, bytes: size)
+                    self?.finished(id, run: run, bytes: size)
                 } catch {
-                    self?.failed(id, cancelled: Task.isCancelled)
+                    self?.failed(id, run: run, cancelled: Task.isCancelled)
                 }
             }
         }
     }
 
-    fileprivate func progressed(_ id: String, _ f: Double) {
-        guard let item = items[id], case .downloading = item.state else { return }
+    fileprivate func progressed(_ id: String, _ f: Double, run: UUID) {
+        guard runs[id] == run, let item = items[id], case .downloading = item.state else { return }
         item.state = .downloading(f)
     }
 
-    private func finished(_ id: String, bytes: Int64) {
-        running[id] = nil
+    private func finished(_ id: String, run: UUID, bytes: Int64) {
+        guard runs[id] == run else { return }
+        running[id] = nil; runs[id] = nil
         guard let item = items[id] else { try? FileManager.default.removeItem(at: file(id)); pump(); return }
         item.state = .done; item.bytes = bytes
         saveIndex(); pump()
     }
 
-    private func failed(_ id: String, cancelled: Bool) {
-        running[id] = nil
+    private func failed(_ id: String, run: UUID, cancelled: Bool) {
+        guard runs[id] == run else { return }
+        running[id] = nil; runs[id] = nil
         if !cancelled, let item = items[id] { item.state = .failed }
         saveIndex(); pump()
     }

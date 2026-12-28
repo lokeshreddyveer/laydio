@@ -14,6 +14,9 @@ final class YouTubeSignInModel: NSObject, WKNavigationDelegate {
     @ObservationIgnored private let manager: YouTubeMusicAccountManager
     @ObservationIgnored private let addAccount: Bool
     @ObservationIgnored private var checking = false
+    @ObservationIgnored private var checkTask: Task<Void, Never>?
+    /// Set once the person closes the sheet: a check already running must not sign anyone in after that.
+    private(set) var isCancelled = false
     @ObservationIgnored var onFinished: (() -> Void)?
 
     init(manager: YouTubeMusicAccountManager, addAccount: Bool) {
@@ -41,7 +44,17 @@ final class YouTubeSignInModel: NSObject, WKNavigationDelegate {
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         guard webView.url?.host == "music.youtube.com" else { if phase == .loading { phase = .waiting }; return }
-        Task { await checkLogin() }
+        guard !isCancelled else { return }
+        guard !checking else { return }
+        checkTask = Task { await checkLogin() }
+    }
+
+    func cancel() {
+        isCancelled = true
+        checkTask?.cancel()
+        checkTask = nil
+        onFinished = nil
+        webView.stopLoading()
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { fail(error) }
@@ -60,7 +73,8 @@ final class YouTubeSignInModel: NSObject, WKNavigationDelegate {
         checking = true
         defer { checking = false }
         phase = .finishing
-        guard let jar = await YTMWebSession.waitForLoginJar() else { phase = .waiting; return }
+        guard let jar = await YTMWebSession.waitForLoginJar() else { if !isCancelled { phase = .waiting }; return }
+        guard !isCancelled, !Task.isCancelled else { return }
         do {
             _ = try await manager.signIn(cookieHeader: jar.header)
             onFinished?()
@@ -71,10 +85,10 @@ final class YouTubeSignInModel: NSObject, WKNavigationDelegate {
 
     var statusText: String {
         switch phase {
-        case .preparing: "Getting ready"
-        case .loading: "Loading"
-        case .waiting: "Sign in with your Google account"
-        case .finishing: "Finishing sign-in"
+        case .preparing: Localized.string("Getting ready")
+        case .loading: Localized.string("Loading")
+        case .waiting: Localized.string("Sign in with your Google account")
+        case .finishing: Localized.string("Finishing sign-in")
         case .failed(let m): m
         }
     }
@@ -114,7 +128,7 @@ struct YouTubeSignInView: View {
                 if let model, isFailed(model) {
                     Button("Try again") { Task { await model.start() } }.musicButton(.secondary).accessibilityLabel("Try signing in again").atlas("control.music.accountsTrySigningInAgain")
                 }
-                Button("Cancel") { onClose() }.musicButton(.secondary).keyboardShortcut(.cancelAction).accessibilityLabel("Cancel sign-in").atlas("control.music.accountsCancelSignIn")
+                Button("Cancel") { model?.cancel(); onClose() }.musicButton(.secondary).keyboardShortcut(.cancelAction).accessibilityLabel("Cancel sign-in").atlas("control.music.accountsCancelSignIn")
             }
             .padding(14)
             Divider().overlay(ColorTokens.line)
@@ -124,6 +138,7 @@ struct YouTubeSignInView: View {
         #if os(macOS)
         .sheetFrame(width: 480, height: 720)
         #endif
+        .onDisappear { model?.cancel() }
         .task {
             let m = YouTubeSignInModel(manager: manager, addAccount: addAccount)
             m.onFinished = { onClose() }

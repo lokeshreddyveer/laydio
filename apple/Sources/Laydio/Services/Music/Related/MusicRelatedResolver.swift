@@ -138,19 +138,29 @@ actor MusicRelatedResolver {
     private var suggestionCache = Bounded<[MusicTrack]>()
     private var moreCache = Bounded<MusicRelatedMore?>()
     private var matchCache = Bounded<MatchedSong?>()
+    private var matchFlight: [String: Task<MatchedSong?, Never>] = [:]
+    private var matchWaiters: [String: Int] = [:]
     /// When a cached answer was empty or unresolved (a timeout or an offline moment looks the same as "nothing there"), the answer is trusted for a short while only,
     /// so a transient failure is asked again instead of hiding a section until relaunch.
     private var degradedAt: [String: Date] = [:]
     static let degradedLife: TimeInterval = 45
+    private let degradedLife: TimeInterval
 
     private func isFresh(_ key: String) -> Bool {
         guard let at = degradedAt[key] else { return true }
-        if Date().timeIntervalSince(at) > Self.degradedLife { degradedAt[key] = nil; return false }
-        return true
+        // The marker stays until a new answer replaces it (`note`), so a second caller arriving after the first saw it expire does not take the old answer as fresh.
+        return Date().timeIntervalSince(at) <= degradedLife
     }
-    private func note(_ key: String, degraded: Bool) { degradedAt[key] = degraded ? Date() : nil }
+    private func note(_ key: String, degraded: Bool) {
+        degradedAt[key] = degraded ? Date() : nil
+        // Markers outlive the bounded caches they belong to, so the old ones are dropped once there are many.
+        if degradedAt.count > 4 * Self.cacheLimit {
+            let cutoff = Date().addingTimeInterval(-degradedLife)
+            degradedAt = degradedAt.filter { $0.value > cutoff }
+        }
+    }
 
-    init(environment: Environment) { env = environment }
+    init(environment: Environment, degradedLife: TimeInterval = MusicRelatedResolver.degradedLife) { env = environment; self.degradedLife = degradedLife }
 
     func isGated() async -> Bool { await env.isGated() }
 
@@ -261,6 +271,44 @@ actor MusicRelatedResolver {
     /// The playing song found by title and artist on a source that knows it by id, so its artists and album can be followed. Nil when none matches.
     func matchedSong(for track: MusicTrack, canon: MusicRelatedCanon? = nil) async -> MatchedSong? {
         if let hit = matchCache[track.uid], isFresh("m:" + track.uid) { return hit }
+        // The artists, the album and the suggestions of one song all ask this at once on first load: one search serves them all.
+        let uid = track.uid
+        let task: Task<MatchedSong?, Never>
+        if let running = matchFlight[uid] { task = running } else {
+            task = Task {
+                let found = await self.searchMatch(for: track)
+                await self.searchEnded(uid)      // a finished search is not offered to a later ask: that one reads the cache, or searches again
+                return found
+            }
+            matchFlight[uid] = task
+        }
+        matchWaiters[uid, default: 0] += 1
+        let waiter = MatchWaiter()
+        let result = await withTaskCancellationHandler { await task.value } onCancel: { Task { await self.stopWaiting(uid, waiter) } }
+        stopWaiting(uid, waiter)
+        return result
+    }
+
+    private func searchEnded(_ uid: String) { matchFlight[uid] = nil }
+
+    /// One asker is done (it got its answer or was cancelled). When the last one leaves while the search is still running, the search is stopped:
+    /// skipping through songs must not leave a full search running for each of them.
+    private func stopWaiting(_ uid: String, _ waiter: MatchWaiter) {
+        guard waiter.leave() else { return }
+        let left = (matchWaiters[uid] ?? 1) - 1
+        if left > 0 { matchWaiters[uid] = left; return }
+        matchWaiters[uid] = nil
+        matchFlight[uid]?.cancel()
+        matchFlight[uid] = nil
+    }
+
+    private final class MatchWaiter: @unchecked Sendable {
+        private let lock = NSLock(); private var left = false
+        /// True the first time only.
+        func leave() -> Bool { lock.lock(); defer { lock.unlock() }; if left { return false }; left = true; return true }
+    }
+
+    private func searchMatch(for track: MusicTrack) async -> MatchedSong? {
         let artist = MusicTrackCells.artists(of: track).first?.name ?? ""
         let title = MusicCandidateRules.cleanTitle(track.title)
         guard !title.isEmpty, !artist.isEmpty else { return nil }

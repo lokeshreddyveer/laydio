@@ -77,7 +77,7 @@ struct ExploreScreen: View {
             }
             .onGeometryChange(for: CGFloat.self) { ($0.size.width / 8).rounded() * 8 } action: { w in if abs(w - available) > 0.5 { available = w } }
         }
-        .task { model.reload() }
+        .task { if model.routes.isEmpty { model.reloadDiscoverIfNeeded() } else { model.reload() } }
         #if DEBUG
         .onAppear { ExploreTestDriver.active = model }
         #endif

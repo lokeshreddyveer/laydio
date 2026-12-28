@@ -477,7 +477,7 @@ private func client(_ t: StubTransport, session: YouTubeMusicSession = GuestYouT
 
 // MARK: streams
 
-@Suite struct YouTubeMusicStreamTests {
+@Suite(.serialized) struct YouTubeMusicStreamTests {
     private func fmt(_ q: String, _ mime: String, _ bitrate: Int, ch: Int = 2, track: Bool = false, dubbed: Bool = false, def: Bool = true) -> [String: Any] {
         var f: [String: Any] = ["itag": 1, "url": "https://rr1.googlevideo.com/videoplayback?x=\(bitrate)", "mimeType": mime, "bitrate": bitrate, "contentLength": "1000", "audioQuality": q, "audioChannels": ch]
         if track { f["audioTrack"] = ["audioIsDefault": def, "isAutoDubbed": dubbed] }
@@ -779,4 +779,4 @@ private final class Clock0: @unchecked Sendable {
     }
 }
 
-// Laydio: the cipher-registry tests are gone with the registry (see MIGRATION.md).
+// Laydio: the cipher-registry tests are gone with the registry.

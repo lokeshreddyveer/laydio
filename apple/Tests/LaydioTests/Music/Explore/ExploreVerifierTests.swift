@@ -34,6 +34,27 @@ struct ExploreVerifierTests {
         #expect(kind(7) == .noRecording, "a recording MusicBrainz does not know is an answer, not an error")
     }
 
+    @Test func clearingForgetsTheEvidenceOnDiskToo() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("evidence-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let v = verifier(ScriptedLanguages.transport(), file: file)
+        await v.verify((0..<4).map { song($0) })
+        await v.flush()
+        #expect(await v.count > 0 && FileManager.default.fileExists(atPath: file.path))
+        await v.clear()
+        #expect(await v.count == 0)
+        let again = verifier(ScriptedLanguages.transport(), file: file)
+        #expect(await again.count == 0, "a restart finds nothing kept")
+    }
+
+    @Test func theExploreWipeClearsTheVerifierToo() async {
+        let v = verifier(ScriptedLanguages.transport())
+        await v.verify((0..<3).map { song($0) })
+        #expect(await v.count > 0)
+        await ExploreModel.wipeStored(verifier: v)
+        #expect(await v.count == 0)
+    }
+
     @Test func oneRequestPerRecordingHoweverManyAsk() async {
         let transport = ScriptedLanguages.transport(delay: 30_000_000)
         let v = verifier(transport)

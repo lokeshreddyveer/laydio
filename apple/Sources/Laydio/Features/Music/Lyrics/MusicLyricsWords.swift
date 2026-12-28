@@ -178,8 +178,11 @@ struct MusicLyricsInterludeDots: View {
 struct MusicLyricsSkeleton: View {
     static let blocks: [[Double]] = [[0.97, 0.54], [0.92, 0.99, 0.41], [0.68], [0.95, 0.73], [0.89, 0.96, 0.37]]
     let ink: Color
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
-        MusicFrameClock(minimumInterval: 1.0 / 20) { ctx in
+        // With Reduce Motion the bars stand still: no sweep, and the clock ticks once an hour instead of twenty times a second.
+        let still = BrandMotion.reduced(reduceMotion)
+        MusicFrameClock(minimumInterval: still ? 3600 : 1.0 / 20) { ctx in
             let phase = (ctx.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.4)) / 1.4
             GeometryReader { g in
                 VStack(alignment: .leading, spacing: 35) {
@@ -193,10 +196,12 @@ struct MusicLyricsSkeleton: View {
                 }
                 .padding(.top, 40)
                 .overlay {
-                    LinearGradient(colors: [.clear, ink.opacity(0.16), .clear], startPoint: .leading, endPoint: .trailing)
-                        .frame(width: g.size.width * 0.45)
-                        .offset(x: (phase * 1.45 - 0.45) * g.size.width - g.size.width * 0.275)
-                        .blendMode(.plusLighter).allowsHitTesting(false)
+                    if !still {
+                        LinearGradient(colors: [.clear, ink.opacity(0.16), .clear], startPoint: .leading, endPoint: .trailing)
+                            .frame(width: g.size.width * 0.45)
+                            .offset(x: (phase * 1.45 - 0.45) * g.size.width - g.size.width * 0.275)
+                            .blendMode(.plusLighter).allowsHitTesting(false)
+                    }
                 }
                 .clipped()
             }

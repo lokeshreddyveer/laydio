@@ -3,9 +3,15 @@ import Foundation
 /// Where a claim came from. A string, so a new source needs no change here.
 struct MusicSourceID: Hashable, Codable, Sendable, RawRepresentable, ExpressibleByStringLiteral, CustomStringConvertible {
     var rawValue: String
-    init(rawValue: String) { self.rawValue = rawValue }
-    init(_ rawValue: String) { self.rawValue = rawValue }
-    init(stringLiteral value: String) { rawValue = value }
+    init(rawValue: String) { self.rawValue = Self.canonical(rawValue) }
+    init(_ rawValue: String) { self.rawValue = Self.canonical(rawValue) }
+    init(stringLiteral value: String) { rawValue = Self.canonical(value) }
+
+    /// Providers stamp their own ids ("itunes", "ytmusic"). Older rows and code used display-style names for the same two, so those are folded in on the way in,
+    /// which also repairs stored claims when they are read back.
+    static func canonical(_ raw: String) -> String {
+        switch raw { case "appleMusic": "itunes"; case "ytMusic": "ytmusic"; default: raw }
+    }
     var description: String { rawValue }
 
     static let musicbrainz: MusicSourceID = "musicbrainz"
@@ -14,8 +20,8 @@ struct MusicSourceID: Hashable, Codable, Sendable, RawRepresentable, Expressible
     static let listenbrainz: MusicSourceID = "listenbrainz"
     static let discogs: MusicSourceID = "discogs"
     static let jiosaavn: MusicSourceID = "jiosaavn"
-    static let appleMusic: MusicSourceID = "appleMusic"
-    static let ytMusic: MusicSourceID = "ytMusic"
+    static let appleMusic: MusicSourceID = "itunes"
+    static let ytMusic: MusicSourceID = "ytmusic"
     static let imdb: MusicSourceID = "imdb"
     static let wikipedia: MusicSourceID = "wikipedia"
     static let omdb: MusicSourceID = "omdb"

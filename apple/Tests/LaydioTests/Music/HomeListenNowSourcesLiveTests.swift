@@ -13,7 +13,7 @@ private enum LN {
     @MainActor static func hub(enabling ids: Set<String>? = nil) -> (hub: MusicHub, cleanup: () -> Void, enabled: [String]) {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("listennow-live-\(UUID().uuidString)", isDirectory: true)
         let suite = "listennow.live.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
+        let defaults = TestDefaults.make(suite)!
         let hub = MusicHub(directory: root, defaults: defaults)
         let all = hub.registry.all.map(\.id)
         let wanted: Set<String> = ids ?? Set(all.filter { id in
@@ -23,7 +23,7 @@ private enum LN {
         for id in all where wanted.contains(id) { hub.registry.setEnabled(true, id: id); on.append(id) }
         // The source the page browses with is YouTube Music, as in the app (the first source switched on would otherwise be the active one).
         for id in ["ytmusic", "youtube-music"] where on.contains(id) { hub.registry.setActiveMetadata(id); if hub.registry.activeMetadata?.id == id { break } }
-        return (hub, { try? FileManager.default.removeItem(at: root); UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }, on.sorted())
+        return (hub, { try? FileManager.default.removeItem(at: root); TestDefaults.make(suite)?.removePersistentDomain(forName: suite) }, on.sorted())
     }
 
     struct Entry { var kind: String; var title: String; var artist: String; var cover: String?; var provider: String; var date: String?; var durationMs: Int64; var album: String?; var id: String }
@@ -73,10 +73,11 @@ private enum LN {
         return Audit(line: line, n: es.count, withArt: art, loads: loads, repeats: repeats, incomplete: incomplete)
     }
 
-    /// The real history, read-only.
+    /// A history file named by LAYDIO_LIVE_HISTORY, read-only.
     static let history: [PlayRecord] = {
         struct Envelope: Decodable { var value: [PlayRecord] }
-        let url = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Laydio/Music/history.json")
+        // Named explicitly (LAYDIO_LIVE_HISTORY=<path>), read only; with nothing named the history is empty.
+        let url = URL(fileURLWithPath: ProcessInfo.processInfo.environment["LAYDIO_LIVE_HISTORY"] ?? "/nonexistent/history.json")
         guard let data = try? Data(contentsOf: url) else { return [] }
         let d = JSONDecoder(); d.dateDecodingStrategy = .iso8601
         return ((try? d.decode(Envelope.self, from: data))?.value ?? []).sorted { $0.at > $1.at }

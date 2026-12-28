@@ -32,8 +32,12 @@ struct ExploreDiscoverLayout: Codable, Equatable, Sendable {
     }
 
     mutating func move(_ id: String, by delta: Int) {
-        guard let i = order.firstIndex(of: id), order.indices.contains(i + delta) else { return }
-        order.swapAt(i, i + delta)
+        guard let i = order.firstIndex(of: id), delta != 0 else { return }
+        // The neighbour is the next section that is shown: swapping with a hidden one would look like nothing happened.
+        var j = i + delta
+        while order.indices.contains(j), hidden.contains(order[j]) { j += delta }
+        guard order.indices.contains(j) else { return }
+        order.swapAt(i, j)
     }
 }
 

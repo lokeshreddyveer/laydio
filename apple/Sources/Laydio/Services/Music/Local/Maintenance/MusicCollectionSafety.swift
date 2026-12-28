@@ -59,7 +59,16 @@ final class MusicChangeJournal: @unchecked Sendable {
     init(directory: URL) {
         dir = directory
         try? FileManager.default.createDirectory(at: directory.appendingPathComponent("backups"), withIntermediateDirectories: true)
-        records = (try? Data(contentsOf: directory.appendingPathComponent("journal.json"))).flatMap { try? JSONDecoder().decode([MusicChangeRecord].self, from: $0) } ?? []
+        let file = directory.appendingPathComponent("journal.json")
+        records = []
+        if let d = try? Data(contentsOf: file) {
+            if let all = try? JSONDecoder().decode([MusicChangeRecord].self, from: d) { records = all }
+            else {
+                // One record this build cannot read must not drop the rest (each is the way back to a backup copy); the original stays beside the new file.
+                if let lossy = LocalLossyDecoding.list(MusicChangeRecord.self, from: d) { records = lossy.items }
+                LocalLossyDecoding.keepAside(file)
+            }
+        }
     }
 
     var all: [MusicChangeRecord] { lock.lock(); defer { lock.unlock() }; return records.sorted { $0.at > $1.at } }

@@ -121,7 +121,7 @@ struct MusicFilmService: Sendable {
     init(sources: [any MusicFilmSource]? = nil, tmdb: MusicFilmTMDBGate.Fetch? = MusicFilmTMDBGate.shared.fetch, http: MusicHTTP = MusicHTTP(), cache: MusicFilmCache = .shared, imdb: (@Sendable (MusicFilmIdentity) async throws -> [MusicIMDbHit])? = nil) {
         let base = sources ?? [MusicTMDBFilmSource(tmdb: tmdb), MusicWikidataFilmSource(http: http), MusicProviderNamesFilmSource()]
         // With the metadata layer installed, whatever the default sources find also lands in the graph (in the background; the answer is unchanged).
-        if sources == nil, let r = MusicFilmGraphLink.shared.resolver { self.sources = MusicGraphWritingFilmSource.wrap(base, resolver: r) } else { self.sources = base }
+        if sources == nil, let r = MusicFilmGraphLink.shared.resolver { self.sources = MusicGraphWritingFilmSource.wrap(base, resolver: r, wipeCount: { MusicGraphRuntime.shared.wipes }) } else { self.sources = base }
         self.cache = cache
         self.tmdbOn = tmdb != nil
         self.tmdbFetch = tmdb

@@ -161,6 +161,13 @@ private extension MusicTypeRole {
     #endif
 }
 
+/// Lyric lines are drawn at sizes of their own, so the reader's Dynamic Type size reaches them through this factor: 1 at the default size (and always on the Mac), more when the reader chose larger text,
+/// held to 1.6 so a line still fits the screen at the largest accessibility sizes.
+enum MusicDynamicTypeScale {
+    static let ceiling = 1.6
+    static func factor(_ raw: CGFloat) -> Double { min(max(Double(raw), 1), ceiling) }
+}
+
 private struct MusicScaledText: ViewModifier {
     let role: MusicTypeRole
     @AppStorage(MusicTextStep.defaultsKey) private var stepRaw = MusicTextStep.standard.rawValue
@@ -381,11 +388,12 @@ enum MusicRowMarkerState {
 /// The glyph for the playing row's number slot: a speaker while playing, a pause mark while paused.
 struct MusicCurrentRowGlyph: View {
     let isPlaying: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         Image(systemName: isPlaying ? "speaker.wave.2.fill" : "pause.fill")
             .font(.system(size: MusicIconSize.small, weight: .semibold))
             .foregroundStyle(ColorTokens.accent)
-            .symbolEffect(.variableColor.iterative, isActive: isPlaying && !BrandMotion.reduced(false))
+            .symbolEffect(.variableColor.iterative, isActive: isPlaying && !BrandMotion.reduced(reduceMotion))
             .accessibilityHidden(true)
     }
 }

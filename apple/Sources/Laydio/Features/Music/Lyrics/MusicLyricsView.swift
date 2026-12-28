@@ -57,7 +57,8 @@ struct MusicLyricsView: View {
         if layoutBox.key != k { layoutBox.key = k; layoutBox.value = MusicLyricsVoices.layout(lines) }
         return layoutBox.value
     }
-    private var baseSize: Double { (wide ? 34.0 : 26.0) * MusicLyricsPrefs.textSteps[min(max(0, textStep), MusicLyricsPrefs.textSteps.count - 1)] }
+    @ScaledMetric(relativeTo: .body) private var dynamicType: CGFloat = 1
+    private var baseSize: Double { (wide ? 34.0 : 26.0) * MusicDynamicTypeScale.factor(dynamicType) * MusicLyricsPrefs.textSteps[min(max(0, textStep), MusicLyricsPrefs.textSteps.count - 1)] }
     private var active: Bool { appeared && scenePhase == .active }
     private let spacing: CGFloat = 14
     private var anchorY: Double { wide ? 0.37 : 0.28 }

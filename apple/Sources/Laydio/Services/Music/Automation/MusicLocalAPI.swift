@@ -69,11 +69,28 @@ final class MusicLocalAPI {
         let h = "\(host)"
         guard h.hasPrefix("127.") || h.hasPrefix("::1") || h.contains("localhost") else { c.cancel(); return }
         c.start(queue: .main)
-        c.receive(minimumIncompleteLength: 1, maximumLength: 16_384) { [weak self] data, _, _, _ in
+        // A connection that says nothing for a few seconds is closed.
+        let idle = Task { @MainActor in try? await Task.sleep(nanoseconds: 5_000_000_000); if !Task.isCancelled { c.cancel() } }
+        read(c, buffer: Data(), idle: idle)
+    }
+
+    /// Reads until the whole request (headers and the announced body) has arrived, up to a size cap, then answers once.
+    private func read(_ c: NWConnection, buffer: Data, idle: Task<Void, Never>) {
+        c.receive(minimumIncompleteLength: 1, maximumLength: 16_384) { [weak self] data, _, isComplete, error in
             Task { @MainActor in
-                guard let self, let data, let req = String(data: data, encoding: .utf8) else { c.cancel(); return }
-                let reply = self.respond(to: req)
-                c.send(content: reply, completion: .contentProcessed { _ in c.cancel() })
+                var buf = buffer
+                if let data { buf.append(data) }
+                guard let self, error == nil, buf.count <= MusicLocalAPIRouter.maxRequest else { idle.cancel(); c.cancel(); return }
+                if MusicLocalAPIRouter.isComplete(buf) || (isComplete && !buf.isEmpty) {
+                    idle.cancel()
+                    guard let req = String(data: buf, encoding: .utf8) else { c.cancel(); return }
+                    let reply = self.respond(to: req)
+                    c.send(content: reply, completion: .contentProcessed { _ in c.cancel() })
+                } else if isComplete {
+                    idle.cancel(); c.cancel()
+                } else {
+                    self.read(c, buffer: buf, idle: idle)
+                }
             }
         }
     }
@@ -98,6 +115,21 @@ final class MusicLocalAPI {
 }
 
 enum MusicLocalAPIRouter {
+    /// The biggest request taken (headers and body together).
+    static let maxRequest = 64 * 1024
+
+    /// Whether `data` holds a whole request: the blank line that ends the headers, and as many body bytes as Content-Length announced.
+    static func isComplete(_ data: Data) -> Bool {
+        let end = Data("\r\n\r\n".utf8)
+        guard let r = data.range(of: end) else { return false }
+        let head = String(decoding: data[..<r.lowerBound], as: UTF8.self)
+        var length = 0
+        for line in head.components(separatedBy: "\r\n").dropFirst() {
+            if let i = line.firstIndex(of: ":"), line[..<i].lowercased() == "content-length" { length = Int(line[line.index(after: i)...].trimmingCharacters(in: .whitespaces)) ?? 0 }
+        }
+        return data.count - r.upperBound >= length
+    }
+
     struct Request: Equatable { var method: String; var path: String; var headers: [String: String]; var body: String }
 
     static func parse(_ raw: String) -> Request? {

@@ -80,7 +80,10 @@ final class MusicRemoteTransport {
         guard !finished else { return }
         finished = true
         connection.stateUpdateHandler = nil
-        connection.cancel()
+        // Cancelling at once drops what was sent a moment ago (a refusal and its reason): the closing message goes out behind it, and the connection is cancelled when it has.
+        let c = connection
+        c.send(content: nil, contentContext: .finalMessage, isComplete: true, completion: .contentProcessed { _ in c.cancel() })
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { c.cancel() }
         onClosed?(reason)
     }
 }

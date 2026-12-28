@@ -56,7 +56,7 @@ final class CountingStore: MusicGraphStoring, @unchecked Sendable {
     var lastDepth: Int { lock.withLock { _lastDepth } }
     var lastFan: Int { lock.withLock { _lastFan } }
     var down: Bool { get { lock.withLock { _down } } set { lock.withLock { _down = newValue } } }
-    func resetCounts() { lock.withLock { _edges = 0; _entity = 0; _neighbours = 0 } }
+    func resetCounts() { lock.withLock { _edges = 0; _entity = 0; _neighbours = 0; _batches = 0 } }
     private func gate() throws { if down { throw MusicGraphError.readOnly } }
 
     func upsert(_ draft: MusicEntityDraft) async throws -> MusicUpsertResult { try await base.upsert(draft) }
@@ -65,6 +65,13 @@ final class CountingStore: MusicGraphStoring, @unchecked Sendable {
     func candidates(for externalID: ExternalID) async throws -> [MusicEntityID] { try await base.candidates(for: externalID) }
     func resolve(_ id: MusicEntityID) async throws -> MusicEntityID? { try gate(); return try await base.resolve(id) }
     func entity(_ id: MusicEntityID) async throws -> MusicEntitySnapshot? { try gate(); lock.withLock { _entity += 1 }; return try await base.entity(id) }
+    private var _batches = 0
+    var batchCalls: Int { lock.withLock { _batches } }
+    func liveEntities(_ ids: [MusicEntityID]) async throws -> [MusicEntityID: MusicEntitySnapshot] { try gate(); lock.withLock { _batches += 1 }; return try await base.liveEntities(ids) }
+    func edges(ofEach ids: [MusicEntityID], predicate: MusicPredicate?, direction: MusicEdgeDirection, limitEach: Int) async throws -> [MusicEntityID: [MusicEdge]] {
+        try gate(); lock.withLock { _batches += 1 }
+        return try await base.edges(ofEach: ids, predicate: predicate, direction: direction, limitEach: limitEach)
+    }
     func externalIDs(of id: MusicEntityID) async throws -> [ExternalID] { try await base.externalIDs(of: id) }
     func aliases(of id: MusicEntityID) async throws -> [NameAlias] { try await base.aliases(of: id) }
     func setPinned(_ id: MusicEntityID, _ pinned: Bool) async throws { try await base.setPinned(id, pinned) }
@@ -89,6 +96,7 @@ final class CountingStore: MusicGraphStoring, @unchecked Sendable {
         return try await base.neighbours(of: id, depth: depth, fanOut: fanOut)
     }
     func counts() async throws -> MusicGraphCounts { try await base.counts() }
+    func graphRev() async throws -> Int { try gate(); return try await base.graphRev() }   // a store that is down cannot give its write counter either
     func wipe() async throws { try await base.wipe() }
 }
 

@@ -241,6 +241,7 @@ final class MusicKaraokeCache: @unchecked Sendable {
         limitBytes = Int64(MusicKaraokeLimits.clampCacheLimitMB(limitMB)) * 1_048_576
         let fm = FileManager.default
         try? fm.createDirectory(at: directory.appendingPathComponent("tmp", isDirectory: true), withIntermediateDirectories: true)
+        MusicStorage.excludeFromBackup(directory)   // up to gigabytes of separated songs that can be made again
         // Leftovers of a crash never look like a finished song.
         for sub in [directory, directory.appendingPathComponent("tmp", isDirectory: true)] {
             for u in (try? fm.contentsOfDirectory(at: sub, includingPropertiesForKeys: nil)) ?? []

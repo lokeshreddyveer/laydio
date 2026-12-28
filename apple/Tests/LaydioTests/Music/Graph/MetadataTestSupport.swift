@@ -8,7 +8,14 @@ enum MetadataFixtures {
         if let env = ProcessInfo.processInfo.environment["MUSIC_FIXTURES_DIR"] { return URL(fileURLWithPath: env, isDirectory: true) }
         return URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Fixtures", isDirectory: true)
     }
-    static func data(_ name: String) -> Data { (try? Data(contentsOf: directory.appendingPathComponent(name))) ?? Data() }
+    /// A missing or renamed fixture fails the test that asked for it, instead of becoming empty input that "returns nothing" assertions accept.
+    static func data(_ name: String) -> Data {
+        guard let data = try? Data(contentsOf: directory.appendingPathComponent(name)) else {
+            Issue.record("fixture \(name) is missing")
+            return Data()
+        }
+        return data
+    }
     static func text(_ name: String) -> String { String(decoding: data(name), as: UTF8.self) }
 }
 

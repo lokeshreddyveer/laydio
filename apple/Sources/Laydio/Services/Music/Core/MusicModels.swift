@@ -4,7 +4,19 @@ import Foundation
 // The shape follows the metadata / audio / lyrics / scrobble split used by plugin based music players: metadata says WHAT a track is,
 // an audio source says WHERE to hear it, so the two can come from different providers.
 
-struct MusicThumbnail: Codable, Hashable, Sendable { var url: String; var width: Int = 0; var height: Int = 0 }
+struct MusicThumbnail: Codable, Hashable, Sendable {
+    var url: String; var width: Int = 0; var height: Int = 0
+
+    init(url: String, width: Int = 0, height: Int = 0) { self.url = url; self.width = width; self.height = height }
+
+    /// Whatever store, backup or synced file this comes from, a cover address an earlier build saved with a server login in it never comes back out with the login.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        url = SubsonicCoverAddress.sanitized(try c.decode(String.self, forKey: .url))
+        width = try c.decodeIfPresent(Int.self, forKey: .width) ?? 0
+        height = try c.decodeIfPresent(Int.self, forKey: .height) ?? 0
+    }
+}
 
 extension Array where Element == MusicThumbnail {
     /// The smallest image at least `minSide` wide, else the largest one.
@@ -78,7 +90,12 @@ struct MusicTrack: Codable, Hashable, Sendable, Identifiable {
 }
 
 /// A person's like state on a service that has accounts.
-enum MusicRating: String, Codable, Hashable, Sendable { case like, dislike, none }
+enum MusicRating: String, Codable, Hashable, Sendable {
+    case like, dislike, none
+    init(from decoder: Decoder) throws {
+        self = MusicRating(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .none
+    }
+}
 
 /// Whether a song is in the account library, with the one-shot tokens that flip it. A token goes stale, so a row is refetched when a write is refused.
 struct MusicLibraryToggle: Codable, Hashable, Sendable {
@@ -153,7 +170,12 @@ struct MusicArtistOverview: Sendable { var artist: MusicArtist; var topTracks: [
 
 // MARK: Audio
 
-enum MusicStreamProtocol: String, Codable, Sendable { case progressive, hls, dash }
+enum MusicStreamProtocol: String, Codable, Sendable {
+    case progressive, hls, dash
+    init(from decoder: Decoder) throws {
+        self = MusicStreamProtocol(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .progressive
+    }
+}
 
 struct MusicStream: Codable, Hashable, Sendable {
     var url: String; var codec: String; var container: String; var proto: MusicStreamProtocol = .progressive

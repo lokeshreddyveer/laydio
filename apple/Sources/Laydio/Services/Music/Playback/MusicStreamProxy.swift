@@ -159,6 +159,7 @@ final class MusicStreamProxy: @unchecked Sendable {
 
     /// True while the listener is up.
     var isRunning: Bool { lock.withLock { port != nil } }
+    var currentListener: NWListener? { lock.withLock { listener } }
 
     /// Makes a loopback URL for a stream, starting the server if needed. Nil when the server could not start (the caller plays directly).
     func register(_ stream: MusicStream, url: URL, cacheKey: String?, cache: MusicAudioCache?, selfTest: Bool = true, timelineKey: String? = nil) async -> URL? {
@@ -233,10 +234,13 @@ final class MusicStreamProxy: @unchecked Sendable {
         guard let l = try? NWListener(using: params) else { lock.withLock { startTask = nil }; return nil }
         let newToken = Self.randomToken()
         let gate = PortGate()
-        l.stateUpdateHandler = { state in
+        l.stateUpdateHandler = { [weak self] state in
             switch state {
             case .ready: gate.resume(l.port?.rawValue)
-            case .failed, .cancelled: gate.resume(nil)
+            case .failed, .cancelled:
+                gate.resume(nil)
+                // After it was running: the system closes listening sockets of a suspended app. Forget the dead port so the next song starts a new one.
+                if let self, self.lock.withLock({ self.listener === l }) { self.stop() }
             default: break
             }
         }

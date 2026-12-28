@@ -111,6 +111,34 @@ private func session(base: String = "https://music.example.org") -> SubsonicSess
         #expect(SubsonicMapper(session: session()).thumbnails(nil).isEmpty)
     }
 
+    @Test func aCoverAddressNamesTheServerAndHoldsNoLogin() throws {
+        let t = SubsonicMapper(session: session()).thumbnails("mf-so1")
+        for thumb in t {
+            let u = try #require(URL(string: thumb.url))
+            #expect(u.scheme == SubsonicCoverAddress.scheme && u.host == "s1")
+            let query = items(u)
+            #expect(query["u"] == nil && query["t"] == nil && query["s"] == nil, "no user, token or salt")
+            #expect(!thumb.url.contains("sesame") && !thumb.url.contains("c19b2d"))
+        }
+        let first = try #require(URL(string: t[0].url))
+        let parsed = try #require(SubsonicCoverAddress.parse(first))
+        #expect(parsed.serverID == "s1" && parsed.coverID == "mf-so1" && parsed.size == 300)
+        #expect(SubsonicCoverAddress.parse(URL(string: "https://music.example.org/rest/getCoverArt?id=1&size=3")!) == nil)
+    }
+
+    @Test func aCoverAddressIsSignedByTheMatchingServerOnly() throws {
+        let address = try #require(SubsonicMapper(session: session()).thumbnails("c 1+2").first?.url)
+        let u = try #require(URL(string: address))
+        let signed = try #require(SubsonicCoverAddress.signed(u, sessions: [session()]))
+        let q = items(signed)
+        #expect(signed.host == "music.example.org" && signed.path == "/rest/getCoverArt")
+        #expect(q["id"] == ["c 1+2"] && q["u"] == ["ann"] && q["t"]?.first?.count == 32)
+        #expect(!signed.absoluteString.contains("sesame"), "the password itself never travels")
+        let other = SubsonicSession(serverID: "zz", base: URL(string: "https://other.example")!, user: "bob", password: "x", salt: "aa11bb")
+        #expect(SubsonicCoverAddress.signed(u, sessions: [other]) == nil, "an unknown server is not guessed")
+        #expect(SubsonicCoverAddress.signed(u, sessions: []) == nil)
+    }
+
     @Test func aLosslessFileIsPlayedAsLossless() throws {
         let d = try #require(try JSONSerialization.jsonObject(with: Data(songJSON.utf8)) as? [String: Any])
         let s = try #require(SubsonicMapper(session: session()).stream(for: d, raw: "so1", transcode: SubsonicTranscode()))
@@ -147,7 +175,10 @@ private func session(base: String = "https://music.example.org") -> SubsonicSess
 
     @Test func aFailedReplyThrowsWithoutTheServersWords() {
         #expect(throws: MusicError.notSignedIn("Subsonic")) { try parse(failure(40)) }
-        do { _ = try parse(failure(70)) } catch { #expect(!"\(error)".contains("nope")) }
+        var thrown: Error?
+        do { _ = try parse(failure(70)) } catch { thrown = error }
+        #expect(thrown != nil, "a failed reply must throw")
+        #expect(thrown.map { !"\($0)".contains("nope") } == true)
     }
 
     @Test func somethingThatIsNotAReplyIsUnexpected() {
@@ -248,7 +279,7 @@ private func session(base: String = "https://music.example.org") -> SubsonicSess
     }
 
     @Test func addRefusesBadInputBeforeTouchingTheKeychain() {
-        let d = UserDefaults(suiteName: "subsonic.tests.add")!
+        let d = TestDefaults.make("subsonic.tests.add")!
         d.removePersistentDomain(forName: "subsonic.tests.add")
         defer { d.removePersistentDomain(forName: "subsonic.tests.add") }
         #expect(SubsonicServers.add(address: "https://music.example.org", username: "  ", password: "pw", ownNetwork: false, defaults: d) == .failure(.noUser))
@@ -258,7 +289,7 @@ private func session(base: String = "https://music.example.org") -> SubsonicSess
     }
 
     @Test func atMostThreeServersAndNoDuplicates() {
-        let d = UserDefaults(suiteName: "subsonic.tests.limit")!
+        let d = TestDefaults.make("subsonic.tests.limit")!
         d.removePersistentDomain(forName: "subsonic.tests.limit")
         defer { d.removePersistentDomain(forName: "subsonic.tests.limit") }
         let list = (1...4).map { SubsonicServer(id: "s\($0)", address: "https://m\($0).example.org", username: "ann", salt: "abcdef", ownNetwork: false) }
@@ -269,7 +300,7 @@ private func session(base: String = "https://music.example.org") -> SubsonicSess
     }
 
     @Test func onlyServersTickedAsOwnAndPrivateJoinTheAllowList() {
-        let d = UserDefaults(suiteName: "subsonic.tests.hosts")!
+        let d = TestDefaults.make("subsonic.tests.hosts")!
         d.removePersistentDomain(forName: "subsonic.tests.hosts")
         defer { d.removePersistentDomain(forName: "subsonic.tests.hosts") }
         SubsonicServers.save([
@@ -465,8 +496,9 @@ private func session(base: String = "https://music.example.org") -> SubsonicSess
 
     @Test func errorsNeverCarryTheRequestAddress() async {
         let stub = SubsonicStub { _ in (503, "") }
-        do { _ = try await provider(stub).searchTracks("x", page: nil) } catch {
-            #expect(!"\(error)".contains("26719a1196d2a940705a59634eb18eab") && !"\(error)".contains("c19b2d"))
-        }
+        var thrown: Error?
+        do { _ = try await provider(stub).searchTracks("x", page: nil) } catch { thrown = error }
+        #expect(thrown != nil, "a 503 must surface as an error")
+        #expect(thrown.map { !"\($0)".contains("26719a1196d2a940705a59634eb18eab") && !"\($0)".contains("c19b2d") } == true)
     }
 }

@@ -226,6 +226,11 @@ enum MusicGraphWrites {
             }
             var attrs = MusicGraphReads.decodeAttrs(e.attrs)
             for (k, v) in MusicGraphReads.decodeAttrs(d.attrs) { attrs[k] = v }
+            // Where both edges hold a fact from the same source, the stronger observation stays: a user override first, then the newer one.
+            try c.execute("""
+                DELETE FROM fact WHERE edge = ? AND EXISTS (SELECT 1 FROM fact w WHERE w.edge = ? AND w.source = fact.source AND w.source_ref = fact.source_ref
+                  AND (w.override > fact.override OR (w.override = fact.override AND w.retrieved_at >= fact.retrieved_at)))
+                """, [e.rid, d.rid])
             try c.execute("UPDATE OR REPLACE fact SET edge = ? WHERE edge = ?", [d.rid, e.rid])
             try c.execute("UPDATE edge SET attrs = ?, ord = ?, credit_level = ? WHERE rid = ?", [MusicGraphReads.encodeAttrs(attrs), d.ord ?? e.ord, min(d.level, e.level), d.rid])
             try c.execute("DELETE FROM edge WHERE rid = ?", [e.rid])

@@ -67,9 +67,11 @@ final class MusicSongFinder {
 
     private func listen() async {
         guard await Self.micAllowed() else {
-            phase = .failed(Localized.string("Allow microphone access for Laydio in Settings to identify songs."))
+            if !Task.isCancelled { phase = .failed(Localized.string("Allow microphone access for Laydio in Settings to identify songs.")) }
             return
         }
+        // The permission prompt can sit open while the person closes the sheet: nothing may start listening after that.
+        guard !Task.isCancelled, phase == .listening else { return }
         #if canImport(ShazamKit)
         prepareAudioSession()
         let s = SHManagedSession()

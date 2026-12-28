@@ -5,7 +5,8 @@ import CryptoKit
 // file or token ever travels here. Everything that arrives is treated as hostile and is checked and trimmed before it is used.
 
 enum MusicRoomLimits {
-    static let version = 1
+    /// 2: the join code runs a password-authenticated key exchange and guests prove who they are with their own key. Version 1 is never spoken again.
+    static let version = 2
     /// Rooms reuse the Devices Bonjour type and are told apart by a TXT flag, so no new Info.plist entry is needed.
     static let serviceType = MusicRemoteLimits.serviceType
     static let txtFlagKey = "room"
@@ -197,6 +198,9 @@ struct MusicRoomMessage: Codable, Equatable, Sendable {
     var kind: MusicRoomMessageKind
     /// join: the guest's id.
     var id: String?
+    /// join: the guest's public key (its id is made from it) and its signature over this run of the handshake.
+    var key: Data?
+    var sig: Data?
     /// join: the guest's name. welcome: the room's name.
     var name: String?
     /// approve or deny: the suggestion this answers; absent when it answers a join.
@@ -212,7 +216,9 @@ struct MusicRoomMessage: Codable, Equatable, Sendable {
 
     init(kind: MusicRoomMessageKind) { self.kind = kind }
 
-    static func join(id: String, name: String) -> MusicRoomMessage { var m = MusicRoomMessage(kind: .join); m.id = id; m.name = name; return m }
+    static func join(id: String, name: String, key: Data, sig: Data) -> MusicRoomMessage {
+        var m = MusicRoomMessage(kind: .join); m.id = id; m.name = name; m.key = key; m.sig = sig; return m
+    }
     static let pending = MusicRoomMessage(kind: .pending)
     static func welcome(roomName: String, roster: [MusicRoomParticipant], queue: [MusicRoomTrack]) -> MusicRoomMessage {
         var m = MusicRoomMessage(kind: .welcome); m.name = roomName; m.roster = roster; m.tracks = queue; return m
@@ -291,12 +297,13 @@ struct MusicRoomMessage: Codable, Equatable, Sendable {
 
 // MARK: Handshake
 
-/// The first two frames travel unsealed: who is calling, a fresh public key and a fresh nonce. The join code is mixed into the room key and
-/// is never sent; it is right only if the guest's first sealed message opens.
+/// The first frames travel unsealed. The guest says who is calling and gives a fresh nonce; the host answers with its own nonce and its half of
+/// the key exchange; the guest then sends its half in a `MusicRoomShare`. The join code is the password of that exchange and is never sent.
 struct MusicRoomHello: Codable, Equatable, Sendable {
     var v: Int = MusicRoomLimits.version
     var deviceID: String
     var name: String
+    /// Empty in the guest's first frame; the host's share (32 bytes) in its answer.
     var publicKey: Data
     var nonce: Data
     /// Set on a refusal; the other fields are then unused.
@@ -304,17 +311,40 @@ struct MusicRoomHello: Codable, Equatable, Sendable {
 
     static func decode(_ data: Data) throws -> MusicRoomHello {
         guard data.count <= MusicRoomLimits.maxFrame else { throw MusicRoomError.frameTooLarge }
+        // The version comes first: another version is never answered in its own terms.
+        if let probe = try? JSONDecoder().decode(MusicRoomVersionProbe.self, from: data), probe.v != MusicRoomLimits.version { throw MusicRoomError.unsupportedVersion }
         let h: MusicRoomHello
         do { h = try JSONDecoder().decode(MusicRoomHello.self, from: data) } catch { throw MusicRoomError.malformed("hello") }
-        guard h.v == MusicRoomLimits.version else { throw MusicRoomError.unsupportedVersion }
         if h.error != nil { return h }
         guard MusicRoomSanitizer.identifier(h.deviceID, max: 64) != nil, h.name.count <= MusicRoomLimits.maxName,
-              h.publicKey.count == 32, h.nonce.count == 16 else { throw MusicRoomError.malformed("hello fields") }
+              h.publicKey.isEmpty || h.publicKey.count == 32, h.nonce.count == 16 else { throw MusicRoomError.malformed("hello fields") }
         return h
     }
 
     static func refusal(_ e: MusicRoomError) -> MusicRoomHello {
         MusicRoomHello(deviceID: "-", name: "", publicKey: Data(), nonce: Data(), error: e.message)
+    }
+
+    /// What a device of the earlier version can still read: a refusal telling the person to update. It is the only thing sent to it.
+    static func refusalForVersionOne() -> Data {
+        let text = MusicRoomError.unsupportedVersion.message.replacingOccurrences(of: "\"", with: "'")
+        return Data("{\"v\":1,\"deviceID\":\"-\",\"name\":\"\",\"publicKey\":\"\",\"nonce\":\"\",\"error\":\"\(text)\"}".utf8)
+    }
+}
+
+private struct MusicRoomVersionProbe: Decodable { var v: Int }
+
+/// The guest's half of the key exchange.
+struct MusicRoomShare: Codable, Equatable, Sendable {
+    var v: Int = MusicRoomLimits.version
+    var publicKey: Data
+
+    static func decode(_ data: Data) throws -> MusicRoomShare {
+        guard data.count <= 1024 else { throw MusicRoomError.frameTooLarge }
+        let s: MusicRoomShare
+        do { s = try JSONDecoder().decode(MusicRoomShare.self, from: data) } catch { throw MusicRoomError.malformed("share") }
+        guard s.v == MusicRoomLimits.version, s.publicKey.count == 32 else { throw MusicRoomError.malformed("share fields") }
+        return s
     }
 }
 
@@ -322,24 +352,40 @@ enum MusicRoomHandshake {
     struct Keys: Sendable {
         let guestToHost: SymmetricKey
         let hostToGuest: SymmetricKey
+        /// Different for every run and the same on both sides; the guest signs it to prove who it is.
+        let binding: Data
     }
 
-    static func derive(privateKey: Curve25519.KeyAgreement.PrivateKey, peerPublic: Data, code: String,
-                       guestNonce: Data, hostNonce: Data, guestPublic: Data, hostPublic: Data) throws -> Keys {
-        let shared: SharedSecret
-        do {
-            shared = try privateKey.sharedSecretFromKeyAgreement(with: try Curve25519.KeyAgreement.PublicKey(rawRepresentation: peerPublic))
-        } catch { throw MusicRoomError.authenticationFailed }
-        var transcript = Data("laydio-room-v1".utf8)
-        for part in [Data(code.utf8), guestNonce, hostNonce, guestPublic, hostPublic] {
-            transcript.append(UInt8(part.count >> 8)); transcript.append(UInt8(part.count & 0xff))
-            transcript.append(part)
-        }
-        let salt = Data(SHA256.hash(data: transcript))
-        func key(_ label: String) -> SymmetricKey {
-            shared.hkdfDerivedSymmetricKey(using: SHA256.self, salt: salt, sharedInfo: Data(label.utf8), outputByteCount: 32)
-        }
-        return Keys(guestToHost: key("g2h"), hostToGuest: key("h2g"))
+    static let label = "laydio-room-v2"
+
+    /// One side of the password-authenticated exchange; `code` is the six digits.
+    static func exchange(code: String, guestID: String, hostID: String, guestNonce: Data, hostNonce: Data) throws -> MusicPake.Exchange {
+        let c = MusicPake.context(label: label, initiatorID: guestID, responderID: hostID, initiatorNonce: guestNonce, responderNonce: hostNonce)
+        do { return try MusicPake.Exchange(prs: Data(code.utf8), ci: c.ci, sid: c.sid) } catch { throw MusicRoomError.authenticationFailed }
+    }
+
+    static func keys(_ exchange: MusicPake.Exchange, peerShare: Data, guest: Bool) throws -> Keys {
+        let isk: Data
+        do { isk = try exchange.sessionKey(peerShare: peerShare, ownAssociated: Data(), peerAssociated: Data(), initiator: guest) } catch { throw MusicRoomError.authenticationFailed }
+        let k = MusicPake.keys(from: isk, label: label)
+        return Keys(guestToHost: k.initiatorToResponder, hostToGuest: k.responderToInitiator, binding: k.binding)
+    }
+
+    /// What the guest signs when it joins: this run of the exchange, and who is joining whom.
+    static func joinPayload(binding: Data, guestID: String, hostID: String) -> Data {
+        MusicPake.lvCat(Data("laydio-room-v2-join".utf8), binding, Data(guestID.utf8), Data(hostID.utf8))
+    }
+
+    /// A guest's id is made from its public key, so nobody can use an id without holding the key that belongs to it.
+    static func deviceID(forKey key: Data) -> String {
+        SHA256.hash(data: key).prefix(16).map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// True when the join message proves the guest holds the key its id was made from, in this run of the handshake.
+    static func verifiesJoin(_ m: MusicRoomMessage, binding: Data, hostID: String) -> Bool {
+        guard m.kind == .join, let id = m.id, let key = m.key, let sig = m.sig, key.count == 32, sig.count == 64,
+              deviceID(forKey: key) == id, let pub = try? Curve25519.Signing.PublicKey(rawRepresentation: key) else { return false }
+        return pub.isValidSignature(sig, for: joinPayload(binding: binding, guestID: id, hostID: hostID))
     }
 
     /// Keeps digits only; the code is exactly six of them.

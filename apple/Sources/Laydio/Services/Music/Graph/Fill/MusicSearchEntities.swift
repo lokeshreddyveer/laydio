@@ -130,8 +130,11 @@ enum MusicSearchEntities {
         let qLat = MusicGraphText.latin(q)
         hits = Array(hits.prefix(40))
         var rows: [MusicSearchEntityRow] = []
+        // All hits are read in one round trip; a failed batch falls back to one read per hit.
+        let batch = try? await store.liveEntities(hits.map(\.id))
         for h in hits {
-            guard !MusicLinkMatrix.isVariousArtists(h.name), let s = try? await store.entity(h.id), s.state == .live else { continue }
+            let snapshot: MusicEntitySnapshot? = batch != nil ? batch?[h.id] : try? await store.entity(h.id)
+            guard !MusicLinkMatrix.isVariousArtists(h.name), let s = snapshot, s.state == .live else { continue }
             var kind: MusicFillTileKind
             var role: MusicRole?
             switch s.kind {

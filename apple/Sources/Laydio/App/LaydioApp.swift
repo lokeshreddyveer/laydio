@@ -73,7 +73,7 @@ final class LaydioAppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         // What was saved a moment ago (a like and its date) is on disk before Laydio ends.
-        MainActor.assumeIsolated { MusicHub.shared.library.flush(); PodcastsHub.shared.player.flush() }
+        MainActor.assumeIsolated { MusicHub.shared.flushForExit(); PodcastsHub.shared.player.flush() }
     }
 }
 #endif

@@ -300,7 +300,7 @@ private func rule(_ field: ScrobbleField, _ find: String, _ replace: String = ""
     }
 
     private func make() throws -> (MusicScrobbler, FakeScrobbleProvider) {
-        let suite = UserDefaults(suiteName: "scrobble-test-" + UUID().uuidString) ?? .standard
+        let suite = TestDefaults.make("scrobble-test-" + UUID().uuidString) ?? .standard
         let reg = MusicRegistry(defaults: suite)
         let fake = FakeScrobbleProvider()
         reg.register(fake); reg.setEnabled(true, id: "fake")
@@ -328,7 +328,7 @@ private func rule(_ field: ScrobbleField, _ find: String, _ replace: String = ""
         #expect(fake.scrobbles.first?.track.title == "Song")
         #expect(fake.scrobbles.first?.timestamp == Date(timeIntervalSince1970: 1_000))   // the start time, not the moment of crossing
         for i in 101...150 { s.tick(position: Double(i), duration: 200, isPlaying: true, at: start.addingTimeInterval(Double(i))) }
-        try? await Task.sleep(nanoseconds: 30_000_000)
+        await s.idle()
         #expect(fake.scrobbles.count == 1)   // latched once per play
     }
 
@@ -338,7 +338,7 @@ private func rule(_ field: ScrobbleField, _ find: String, _ replace: String = ""
         let t = Date(timeIntervalSince1970: 5_000)
         s.tick(position: 1, duration: 200, isPlaying: true, at: t)
         s.tick(position: 150, duration: 200, isPlaying: true, at: t.addingTimeInterval(1))
-        try? await Task.sleep(nanoseconds: 30_000_000)
+        await s.idle()
         #expect(fake.scrobbles.isEmpty)
     }
 
@@ -346,7 +346,7 @@ private func rule(_ field: ScrobbleField, _ find: String, _ replace: String = ""
         let (s, fake) = try make()
         s.configStore.config.clean.edits = [ScrobbleEdit(key: "fake:1", skip: true)]
         s.started(makeTrack())
-        try? await Task.sleep(nanoseconds: 30_000_000)
+        await s.idle()
         #expect(fake.nowPlayings.isEmpty)
     }
 
@@ -354,7 +354,7 @@ private func rule(_ field: ScrobbleField, _ find: String, _ replace: String = ""
         let (s, fake) = try make()
         s.configStore.config.serviceEnabled["fake"] = false
         s.started(makeTrack())
-        try? await Task.sleep(nanoseconds: 30_000_000)
+        await s.idle()
         #expect(fake.nowPlayings.isEmpty)
     }
 

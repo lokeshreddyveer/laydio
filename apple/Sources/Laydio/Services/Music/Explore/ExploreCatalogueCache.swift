@@ -71,6 +71,9 @@ actor ExploreCatalogueCache {
 
     var count: Int { entries.count }
 
+    /// Forgets every stored page, in memory and on disk.
+    func clear() { entries = [:]; trimAndSave() }
+
     private func trimAndSave() {
         if entries.count > limit { for (k, _) in entries.sorted(by: { $0.value.fetchedAt < $1.value.fetchedAt }).prefix(entries.count - limit) { entries[k] = nil } }
         guard let file else { return }

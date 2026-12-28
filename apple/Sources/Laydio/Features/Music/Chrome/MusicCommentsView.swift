@@ -42,7 +42,7 @@ enum MusicCommentsLogic {
 @MainActor @Observable
 final class MusicCommentsModel {
     enum Phase: Equatable { case idle, loading, loaded, failed(String), disabled, needsReload }
-    enum Target: Equatable { case top, reply(String), edit(String) }
+    enum Target: Hashable { case top, reply(String), edit(String) }
 
     private(set) var phase: Phase = .idle
     private(set) var threads: [YTMCommentThread] = []
@@ -248,6 +248,7 @@ struct MusicCommentsView: View {
     let track: MusicTrack
     @State private var model = MusicCommentsModel()
     @State private var confirmDelete: YTMComment?
+    @FocusState private var focus: MusicCommentsModel.Target?
     @Environment(\.laydioAccent) private var accent
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -426,7 +427,11 @@ struct MusicCommentsView: View {
         return VStack(alignment: .trailing, spacing: Spacing.xs) {
             TextField(LocalizedStringKey(placeholder), text: active ? Binding(get: { model.draft }, set: { model.draft = $0 }) : .constant(""), axis: .vertical)
                 .textFieldStyle(.roundedBorder).lineLimit(active ? 3...3 : 1...1).disabled(model.sending)
-                .onTapGesture { if !active { model.target = t; model.draft = "" } }
+                .focused($focus, equals: t)
+                // Focus, not a pointer tap, opens the composer, so the keyboard and VoiceOver reach it too.
+                .onChange(of: focus) { _, now in if now == t, !active, !model.hasDraft { model.target = t; model.draft = "" } }
+                // When the composer is closed or another one takes over, this field lets go of focus, so clicking it again opens it again.
+                .onChange(of: model.target) { _, new in if new != t, focus == t { focus = nil } }
                 .accessibilityLabel(LocalizedStringKey(placeholder)).atlas("control.music.commentsMusiccommentsviewcomposerOnTapGesture")
                 #if os(macOS)
                 .onKeyPress(.escape) { model.cancelComposer(); return .handled }
@@ -465,7 +470,15 @@ struct MusicCommentsView: View {
     private func seek(_ seconds: Int) {
         if hub.player.current?.uid == track.uid { hub.player.seek(to: TimeInterval(seconds)); return }
         hub.play([track], at: 0)
-        Task { try? await Task.sleep(nanoseconds: 1_200_000_000); hub.player.seek(to: TimeInterval(seconds)) }
+        // The seek waits until the song is actually playing (up to ten seconds), not a fixed moment that a slow stream can miss.
+        let uid = track.uid
+        Task { @MainActor in
+            for _ in 0..<100 {
+                let p = hub.player
+                if p.current?.uid == uid, p.isPlaying, !p.isBuffering, p.duration > 0 { p.seek(to: TimeInterval(seconds)); return }
+                try? await Task.sleep(nanoseconds: 100_000_000)
+            }
+        }
     }
 }
 

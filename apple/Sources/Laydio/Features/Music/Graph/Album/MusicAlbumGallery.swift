@@ -135,8 +135,11 @@ struct MusicAlbumCoverViewer: View {
             if pages.isEmpty {
                 MusicEmptyState(glyph: .note, title: Localized.string("No artwork for this album yet."), message: "")
             } else {
-                ScrollView([.horizontal, .vertical]) {
-                    MusicArtwork(pages[current].main, size: 520 * zoom, corner: MusicCorner.cardLarge).padding(MusicSpace.xs)
+                // The cover starts at the width the screen has (at most 520), so a phone sees the whole cover at zoom 1.
+                GeometryReader { geo in
+                    ScrollView([.horizontal, .vertical]) {
+                        MusicArtwork(pages[current].main, size: min(520, max(geo.size.width - MusicSpace.xs * 2, 120)) * zoom, corner: MusicCorner.cardLarge).padding(MusicSpace.xs)
+                    }
                 }
                 .id(pages[current].id)
             }
@@ -201,7 +204,7 @@ struct MusicAlbumPersonalSheet: View {
                         Image(systemName: (rating ?? 0) >= n ? "star.fill" : "star").font(MusicTokens.iconLarge)
                             .foregroundStyle((rating ?? 0) >= n ? ColorTokens.accent : ColorTokens.textTertiary)
                     }
-                    .buttonStyle(.plain).accessibilityLabel(Localized.string("Rate %@ of 5", String(n))).atlas("control.music.albumRatingStar")
+                    .buttonStyle(.plain).accessibilityLabel(Localized.string("Rate %@ of 5", String(n))).accessibilityAddTraits(rating == n ? .isSelected : []).accessibilityValue(Localized.string(rating == n ? "Selected" : "Not selected")).atlas("control.music.albumRatingStar")
                 }
             }
             Text("Collection tags").musicText(.caption).foregroundStyle(ColorTokens.textTertiary)

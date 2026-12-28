@@ -18,6 +18,15 @@ struct MusicCollaboratorNetworkSheet: View {
     private var current: MusicEntityID { path.last! }
 
     var body: some View {
+        #if os(iOS)
+        // On a phone the header, the wheel and the footer can be taller than the screen: the sheet scrolls.
+        ScrollView { content }
+        #else
+        content
+        #endif
+    }
+
+    private var content: some View {
         VStack(alignment: .leading, spacing: MusicSpace.md) {
             HStack {
                 Text(Localized.string("Collaborator network")).font(MusicTokens.sheetTitle).accessibilityAddTraits(.isHeader)
@@ -50,7 +59,7 @@ struct MusicCollaboratorNetworkSheet: View {
     private func wheel(_ n: MusicCollaboratorNetwork) -> some View {
         GeometryReader { geo in
             let side = min(geo.size.width, 440)
-            let r = side * 0.36
+            let (r, nodeWidth) = MusicRelationshipWheel.geometry(side: side, count: n.nodes.count, maxNode: 104)
             let c = CGPoint(x: geo.size.width / 2, y: side / 2)
             ZStack {
                 ForEach(Array(n.nodes.enumerated()), id: \.element.id) { i, _ in
@@ -68,7 +77,7 @@ struct MusicCollaboratorNetworkSheet: View {
                             Text(verbatim: node.name).font(Typography.captionMedium).lineLimit(2).multilineTextAlignment(.center)
                             Text(Localized.plural(node.shared, one: "%@ work together", other: "%@ works together")).font(Typography.caption).foregroundStyle(ColorTokens.textSecondary).multilineTextAlignment(.center)
                         }
-                        .frame(width: 104).padding(.vertical, 8).padding(.horizontal, 6)
+                        .frame(width: nodeWidth).padding(.vertical, 8).padding(.horizontal, 6)
                         .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(ColorTokens.surface))
                         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(ColorTokens.lineStrong, lineWidth: 1))
                     }

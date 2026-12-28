@@ -4,7 +4,7 @@ import Foundation
 
 @Suite("Explore: pinned countries and languages")
 struct ExplorePinsTests {
-    private func defaults() -> UserDefaults { UserDefaults(suiteName: "explore.pins.\(UUID().uuidString)")! }
+    private func defaults() -> UserDefaults { TestDefaults.make("explore.pins.\(UUID().uuidString)")! }
 
     @Test func pinningKeepsTheOrderAndUnpinningRemoves() {
         var p = ExplorePins()

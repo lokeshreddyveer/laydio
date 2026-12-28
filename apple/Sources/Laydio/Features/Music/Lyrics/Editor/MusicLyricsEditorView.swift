@@ -233,7 +233,11 @@ struct MusicLyricsEditorView: View {
         case "f", "j": model.tap(); return .handled
         case "r": model.restartLine(); return .handled
         case "l": model.loopOn.toggle(); return .handled
-        case "b": model.backgroundPass.toggle(); model.pass = nil; return .handled
+        case "b":
+            // On a selected word B marks it as background, as the button says; with none selected it switches the pass, as V does.
+            if let l = model.selectedLine, let w = selectedWord, l.words.indices.contains(w) { model.draft.toggleBackground(line: l.id, word: w) }
+            else { model.backgroundPass.toggle(); model.pass = nil }
+            return .handled
         case "v": model.backgroundPass.toggle(); model.pass = nil; return .handled
         default: return .ignored
         }

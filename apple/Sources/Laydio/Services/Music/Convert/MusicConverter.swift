@@ -78,10 +78,17 @@ enum MusicConverter {
     /// A file name for the result that does not overwrite anything: "Song.m4a", then "Song 2.m4a".
     static func output(for source: URL, in folder: URL, format: MusicConvertFormat, name: String? = nil) -> URL {
         let base = MusicRenameTemplate.clean(name ?? source.deletingPathExtension().lastPathComponent)
-        var url = folder.appendingPathComponent(base).appendingPathExtension(format.fileExtension)
-        var n = 2
-        while FileManager.default.fileExists(atPath: url.path) { url = folder.appendingPathComponent("\(base) \(n)").appendingPathExtension(format.fileExtension); n += 1 }
-        return url
+        return unused(folder.appendingPathComponent(base).appendingPathExtension(format.fileExtension))
+    }
+
+    /// `url` itself when nothing is there, else "name 2.ext", "name 3.ext" and so on. Asked again when a job starts, because an earlier job of the same batch may
+    /// have written the name it was given (two files called "Track 01" from different folders).
+    static func unused(_ url: URL) -> URL {
+        guard FileManager.default.fileExists(atPath: url.path) else { return url }
+        let folder = url.deletingLastPathComponent(), ext = url.pathExtension, base = url.deletingPathExtension().lastPathComponent
+        var n = 2, candidate = url
+        repeat { candidate = folder.appendingPathComponent("\(base) \(n)").appendingPathExtension(ext); n += 1 } while FileManager.default.fileExists(atPath: candidate.path)
+        return candidate
     }
 
     /// Converts one or more files into one (joining), optionally only the part between `range` seconds of the first input.

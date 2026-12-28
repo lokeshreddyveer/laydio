@@ -29,6 +29,7 @@ struct HomeSongRowsTests {
         #expect(r.first?.kind == .continueListening && r.last?.kind == .exploreMore && r.filter { $0.kind == .exploreMore }.count == 1)
         let kinds = r.map(\.kind)
         let hero = kinds.firstIndex(of: .hero), firstShelf = kinds.firstIndex { [.quickPicks, .shelf, .graph].contains($0) }, top = kinds.firstIndex(of: .topTracks)
+        #expect(hero != nil && firstShelf != nil, "a busy listener's page has a hero and shelves")
         if let hero, let firstShelf { #expect(hero < firstShelf, "the hero is above the shelves") }
         if let top, let lastShelf = kinds.lastIndex(where: { [.quickPicks, .shelf, .graph].contains($0) }) { #expect(top > lastShelf, "the most played list is below the shelves") }
         #expect(Set(r.map(\.id)).count == r.count, "every row has its own id")

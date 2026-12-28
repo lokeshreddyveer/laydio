@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import Laydio
 
-@MainActor @Suite("Round 15 fixes") struct Round15FixesTests {
+@MainActor @Suite("Regression set 15") struct RegressionSet15Tests {
     private func library() -> MusicLibrary {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("lib-\(UUID().uuidString)")
         return MusicLibrary(directory: dir, debounce: .milliseconds(10))

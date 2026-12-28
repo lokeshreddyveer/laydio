@@ -164,8 +164,6 @@ struct MusicInstalledSettingsSection: View {
                 Button("How plugins work") { showHow = true }.musicButton(.tertiary)
                     .popover(isPresented: $showHow, arrowEdge: .bottom) { howPlugins }.atlas("control.music.settingsPluginsSourcesHowPluginsWork")
             }
-            MusicSettingsDisclosure(title: "Advanced") {
-            }
             if let e = flow.error { MusicNote(text: e, tone: .bad) }
         }
     }

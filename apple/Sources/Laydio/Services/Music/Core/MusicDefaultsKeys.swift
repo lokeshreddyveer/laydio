@@ -11,6 +11,8 @@ enum MusicDefaultsKeys {
 
     /// Preferences that belong to this device (or to an account on it) and go back to their defaults on "reset all preferences".
     static let deviceSettings: Set<String> = [
+        "music.bar.compact", "music.shell.sidebarAutoHide", "music.sidebar.fold.library", "music.sidebar.fold.playlists", "music.songs.nativeTableLayout",
+        "music.recent.kind", "music.recent.period", "music.recent.mode",
         "music.volume", "music.library.source", "music.library.likesPlacement", "music.library.playlistsPlacement",
         "music.lyrics.editor.tapOffsetMs", "music.lyrics.editor.tempo", "music.karaoke.settings", "music.pluginUpdates.weekly",
         "music.devices.allowControl", "music.ytmusic.useCipherRegistry", "music.pluginIndexURL", "music.shuffle.mode",
@@ -44,6 +46,7 @@ enum MusicDefaultsKeys {
         "music.firstSeen.v1", "music.taste.resetAt", "music.hiddenRecommendations", "music.home.becauseRecent", "music.favoriteArtists", "music.album.prefs.v1", "music.taste.prefs", "music.setup.done", "music.setup.cardDismissed",
         "music.recentSearches", "music.ytm.history", "music.import.autoUpdate.outcomes", "music.import.budget", "music.pluginUpdates.lastCheck",
         "music.shell.searchQuery", "music.shell.session", "music.shell.searchState",
+        "music.search.recentlyViewed", "music.home.recentCountries",
     ]
 
     static var all: Set<String> { portable.union(deviceSettings).union(sourceChoices).union(activity) }

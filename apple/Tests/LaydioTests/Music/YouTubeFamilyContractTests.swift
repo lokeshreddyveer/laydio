@@ -144,6 +144,23 @@ private func completeTrack(_ t: MusicTrack) -> Bool {
         #expect(!YTMItems.gridItems(json(Fx.moodCategory)).isEmpty)
     }
 
+    @Test func twoShelvesOfOneKindKeepDifferentIds() {
+        let home = json(Fx.homeMore)
+        guard let shelf = YTMJSON.find("musicCarouselShelfRenderer", in: home).first else { Issue.record("no shelf in the fixture"); return }
+        func titled(_ t: String) -> [String: Any] {
+            var c = shelf
+            var header = (c["header"] as? [String: Any]) ?? [:]
+            var basic = (header["musicCarouselShelfBasicHeaderRenderer"] as? [String: Any]) ?? [:]
+            basic["title"] = ["runs": [["text": t]]]
+            header["musicCarouselShelfBasicHeaderRenderer"] = basic; c["header"] = header
+            return ["musicCarouselShelfRenderer": c]
+        }
+        let root: [String: Any] = ["x": [titled("Quick picks"), titled("Song mixes")]]
+        let shelves = YTMHomeParser.shelves(root)
+        #expect(shelves.count == 2)
+        #expect(Set(shelves.map(\.id)).count == 2)
+    }
+
     @Test func albumPage() {
         let p = YTMPageParser.parseAlbum(json(Fx.album), browseID: "MPREb_test")
         #expect(p.album.title == "Bohemian Rhapsody (The Original Soundtrack)")

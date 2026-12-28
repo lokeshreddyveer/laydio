@@ -19,11 +19,13 @@ private func makePNG(width: Int, height: Int) -> Data {
 private final class StubTransport: MusicHTTPTransport, @unchecked Sendable {
     private let lock = NSLock()
     private var _hits = 0
+    private var _urls: [URL] = []
+    var urls: [URL] { lock.withLock { _urls } }
     let body: Data; let status: Int; let delayMs: UInt64
     init(body: Data, status: Int = 200, delayMs: UInt64 = 0) { self.body = body; self.status = status; self.delayMs = delayMs }
     var hits: Int { lock.withLock { _hits } }
     func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
-        lock.withLock { _hits += 1 }
+        lock.withLock { _hits += 1; if let u = request.url { _urls.append(u) } }
         if delayMs > 0 { try await Task.sleep(nanoseconds: delayMs * 1_000_000) }
         let r = HTTPURLResponse(url: request.url ?? URL(fileURLWithPath: "/"), statusCode: status, httpVersion: nil, headerFields: nil)!
         return (body, r)
@@ -170,5 +172,25 @@ private func tempDir() -> URL {
         #expect(img?.pixelWidth == 128)
         #expect(await store.load("ftp://example.com/x.png", targetPixelSize: 100) == nil)
         #expect(stub.hits == 0)
+    }
+
+    @Test func aStoredServerCoverIsSignedOnlyForTheRequestAndNothingKeepsTheLogin() async throws {
+        let dir = tempDir(); defer { try? FileManager.default.removeItem(at: dir) }
+        let session = SubsonicSession(serverID: "s1", base: URL(string: "https://music.example.org")!, user: "ann", password: "sesame", salt: "c19b2d")
+        let stored = try #require(SubsonicMapper(session: session).thumbnails("al-9").first?.url)
+        #expect(!stored.contains("sesame") && !stored.contains("t=") && !stored.contains("u=ann") && !stored.contains("s=c19b2d"), "what is stored holds no login")
+        let stub = StubTransport(body: makePNG(width: 300, height: 300))
+        let store = MusicArtworkStore(directory: dir, http: MusicHTTP(transport: stub), signCover: { SubsonicCoverAddress.signed($0, sessions: [session]) })
+        #expect(await store.load(stored, targetPixelSize: 200) != nil)
+        let asked = try #require(stub.urls.first)
+        #expect(asked.host == "music.example.org" && asked.path == "/rest/getCoverArt")
+        #expect(asked.query?.contains("t=") == true && asked.query?.contains("id=al-9") == true, "the request itself is signed")
+        let files = (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
+        for f in files { #expect(!f.contains("c19b2d") && !f.contains("sesame")) }
+        // A server that is gone cannot be asked.
+        let gone = MusicArtworkStore(directory: tempDir(), http: MusicHTTP(transport: stub), signCover: { _ in nil })
+        let before = stub.hits
+        #expect(await gone.load(stored, targetPixelSize: 200) == nil)
+        #expect(stub.hits == before)
     }
 }

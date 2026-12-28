@@ -27,7 +27,7 @@ final class YouTubeNetworkPath: @unchecked Sendable {
         var response: YTMResponse?
         /// The family that gave the answer that was used (nil when none did).
         var family: IPFamily?
-        /// Both families were asked and YouTube turned each one away with its "not a bot" answer. Only then is it an IP-level block worth closing the gate for.
+        /// YouTube answered with its "not a bot" refusal. A refusal is final: it is not tried again over the other route, so one refusal (on the first request, or on the second after the first failed) is what closes the gate.
         var refusedEverywhere: Bool
         var requests: Int
     }

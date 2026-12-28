@@ -138,7 +138,7 @@ private struct MusicExpandedTransport: View {
                 if hub.library.settings.player.wavySeekBar {
                     MusicWavySeekBar(fraction: f, playing: player.isPlaying, onChange: { if dur > 0 { player.seekListening(to: $0 * dur) } })
                 } else {
-                    PodcastScrubber(fraction: f, onChange: { if dur > 0 { player.seekListening(to: $0 * dur) } })
+                    PodcastScrubber(fraction: f, onChange: { if dur > 0 { player.seekListening(to: $0 * dur) } }, valueText: Localized.string("%1$@ of %2$@", MusicTime.clock(player.listeningPosition), MusicTime.clock(dur)), step: dur > 0 ? 10 / dur : 0.05)
                 }
             }
             .frame(height: MusicTokens.hitTarget).accessibilityLabel(MusicA11yLabels.seek).musicRoomLocked(locked)

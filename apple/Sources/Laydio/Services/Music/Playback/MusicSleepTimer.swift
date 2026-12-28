@@ -15,15 +15,33 @@ protocol MusicSleepPlayback: AnyObject {
     func armStopAfterCurrentSong() -> Bool
     /// Takes back a mark that `armStopAfterCurrentSong` set, when the timer is cancelled before the song ended.
     func disarmStopAfterCurrentSong()
+    /// Over a running alarm: brings the person's earlier volume back (or, when `keeping`, just lets go of it). False when no alarm owns the volume.
+    func endAlarmVolume(keeping: Bool) -> Bool
+    /// True while the sleep timer is the one moving the volume.
+    func setSleepFading(_ on: Bool)
+    /// The level a fade scales from (the person's, or an alarm's while one holds the volume).
+    var levelToScale: Float { get }
+    /// A volume change made by the timer itself, not by the person.
+    func setAutomatedVolume(_ v: Float)
 }
 
 extension MusicSleepPlayback {
     func armStopAfterCurrentSong() -> Bool { false }
     func disarmStopAfterCurrentSong() {}
+    func endAlarmVolume(keeping: Bool) -> Bool { false }
+    func setSleepFading(_ on: Bool) {}
+    var levelToScale: Float { volume }
+    func setAutomatedVolume(_ v: Float) { volume = v }
 }
 
 extension MusicPlayer: MusicSleepPlayback {
     var currentUID: String? { current?.uid }
+    func setSleepFading(_ on: Bool) { sleepFadeActive = on }
+    func endAlarmVolume(keeping: Bool) -> Bool {
+        guard let before = volumeBeforeAlarm else { return false }
+        if keeping { releaseVolumeHold() } else { restoreVolume(before) }
+        return true
+    }
 }
 
 /// How long to wait before pausing.
@@ -65,10 +83,10 @@ final class MusicSleepTimer {
     @ObservationIgnored private var deadline: Date?
     @ObservationIgnored private var trackUID: String?
     @ObservationIgnored private var originalVolume: Float = 1
-    @ObservationIgnored private var fading = false
+    @ObservationIgnored private var fading = false { didSet { announceFade() } }
     /// The last value the fade wrote; a different volume means the person moved the slider during the fade, and their choice wins.
     @ObservationIgnored private var lastFaded: Float?
-    @ObservationIgnored private var overridden = false
+    @ObservationIgnored private var overridden = false { didSet { announceFade() } }
     @ObservationIgnored private var idleTicks = 0
     /// True once the player has played (or buffered) since the timer was set; a timer armed while paused is not cancelled before that.
     @ObservationIgnored private var sawPlayback = false
@@ -93,7 +111,7 @@ final class MusicSleepTimer {
         // "End of this track" with nothing loaded has no track to end: it is not started (it would be cancelled one second later with no sign).
         if p == .endOfTrack, player.currentUID == nil { return }
         preset = p
-        originalVolume = player.volume
+        originalVolume = player.levelToScale
         trackUID = player.currentUID
         sawPlayback = player.isPlaying || player.isBuffering
         switch p {
@@ -117,9 +135,12 @@ final class MusicSleepTimer {
     }
 
     /// Stops the timer and puts the volume back if it was being faded.
-    func cancel() {
+    /// `restoringVolume` is false when something else (an alarm) takes the volume over at the same moment.
+    func cancel(restoringVolume: Bool = true) {
         task?.cancel(); task = nil
-        if fading, !overridden { player?.volume = originalVolume }
+        // When an alarm takes the volume at this moment its writes are not the person's.
+        if restoringVolume { noteOverride() }
+        if restoringVolume, fading, !overridden { player?.setAutomatedVolume(originalVolume) }
         if armedStop { player?.disarmStopAfterCurrentSong() }
         reset()
     }
@@ -154,25 +175,34 @@ final class MusicSleepTimer {
             lastLeft = left
         }
         remaining = max(0, left)
+        // Until the fade starts the volume is the person's: a change made during the countdown is kept, not reverted at the end.
+        if !fading { originalVolume = player.levelToScale }
+        // Checked before the end is handled: a change made in the last second is still the person's.
+        noteOverride()
         // A length that is not known yet (a live source, a song still loading) is not the end of the song.
         if left <= 0, !(preset == .endOfTrack && player.duration <= 0 && player.isPlaying) { finish(); return }
-        // Until the fade starts the volume is the person's: a change made during the countdown is kept, not reverted at the end.
-        if !fading { originalVolume = player.volume }
-        if let w = lastFaded, abs(player.volume - w) > 0.002 { overridden = true; lastFaded = nil }
         let f = MusicSleepLogic.fadeFactor(remaining: left)
         if f < 1, !overridden {
             fading = true
-            let v = originalVolume * f
-            lastFaded = v
-            player.volume = v
+            // Never louder than it is now: a fade that takes over from a stop fade carries on down from there.
+            player.setAutomatedVolume(min(player.volume, originalVolume * f))
+            lastFaded = player.volume
         } else if f >= 1, fading, !overridden {
             // The song was moved back out of the fade (a seek, or it began again): the volume the person had comes back.
-            player.volume = originalVolume
+            player.setAutomatedVolume(originalVolume)
             fading = false; lastFaded = nil
         }
     }
 
+    /// A volume that is not what the fade wrote was set by the person: their choice wins, and an alarm's hold on the old level ends.
+    private func noteOverride() {
+        guard let player, let w = lastFaded, abs(player.volume - w) > 0.002 else { return }
+        overridden = true; lastFaded = nil
+        _ = player.endAlarmVolume(keeping: true)
+    }
+
     private func finish() {
+        noteOverride()
         let restore = originalVolume
         let keep = overridden
         let p = player
@@ -181,11 +211,15 @@ final class MusicSleepTimer {
         if armedStop { p?.disarmStopAfterCurrentSong() }
         armedStop = false
         p?.pause()
-        if !keep { p?.volume = restore }
+        // Over a running alarm the level to bring back is the person's from before it, not the alarm's.
+        if p?.endAlarmVolume(keeping: keep) != true, !keep { p?.setAutomatedVolume(restore) }
         fading = false
         reset()
         MusicNotifier.current?.sleepTimerEnded()
     }
+
+    /// Tells the player whether this timer is moving the volume, so an alarm's watch does not mistake the fade for the person's own change.
+    private func announceFade() { player?.setSleepFading(fading && !overridden) }
 
     private func reset() {
         preset = nil; remaining = nil; deadline = nil; trackUID = nil; fading = false; idleTicks = 0; sawPlayback = false; lastFaded = nil; overridden = false; lastLeft = nil; armedStop = false

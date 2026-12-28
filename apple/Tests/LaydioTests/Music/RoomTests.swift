@@ -99,21 +99,20 @@ import CryptoKit
     // MARK: handshake and sealing
 
     @Test func bothSidesDeriveTheSameKeysOnlyWithTheSameCode() throws {
-        let g = MusicRemoteHandshake.newKeyPair(), h = MusicRemoteHandshake.newKeyPair()
         let gn = MusicRemoteHandshake.randomNonce(), hn = MusicRemoteHandshake.randomNonce()
-        func keys(_ priv: Curve25519.KeyAgreement.PrivateKey, _ peer: Data, _ code: String) throws -> MusicRoomHandshake.Keys {
-            try MusicRoomHandshake.derive(privateKey: priv, peerPublic: peer, code: code, guestNonce: gn, hostNonce: hn,
-                                          guestPublic: g.publicKey.rawRepresentation, hostPublic: h.publicKey.rawRepresentation)
-        }
-        let guestKeys = try keys(g, h.publicKey.rawRepresentation, "123456")
-        let hostKeys = try keys(h, g.publicKey.rawRepresentation, "123456")
+        func side(_ code: String) throws -> MusicPake.Exchange { try MusicRoomHandshake.exchange(code: code, guestID: "g", hostID: "h", guestNonce: gn, hostNonce: hn) }
+        let g = try side("123456"), h = try side("123456"), wrong = try side("654321")
+        let guestKeys = try MusicRoomHandshake.keys(g, peerShare: h.share, guest: true)
+        let hostKeys = try MusicRoomHandshake.keys(h, peerShare: g.share, guest: false)
         var sealer = MusicRemoteSealer(key: guestKeys.guestToHost)
         var opener = MusicRemoteSealer(key: hostKeys.guestToHost)
         let sealed = try sealer.seal(Data("hello".utf8))
         #expect(try opener.open(sealed) == Data("hello".utf8))
-        let wrong = try keys(h, g.publicKey.rawRepresentation, "654321")
-        var badOpener = MusicRemoteSealer(key: wrong.guestToHost)
+        #expect(guestKeys.binding == hostKeys.binding)
+        let wrongKeys = try MusicRoomHandshake.keys(wrong, peerShare: g.share, guest: false)
+        var badOpener = MusicRemoteSealer(key: wrongKeys.guestToHost)
         #expect(throws: MusicRemoteError.authenticationFailed) { try badOpener.open(sealed) }
+        #expect(wrongKeys.binding != guestKeys.binding)
     }
 
     @Test func codesAreSixDigits() {

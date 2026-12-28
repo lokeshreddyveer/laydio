@@ -105,7 +105,6 @@ enum MusicWikidataParser {
         var b = MusicClaimBatch(source: source, license: .cc0, retrievedAt: retrievedAt)
         let lang = statements(claims, "P364").compactMap(qid).compactMap { languageByQID[$0] }.first
         var ids = [ExternalID(.wikidata, item)] + externalIDs(claims, kind: kind)
-        if kind == .film { ids += (e["labels"] != nil ? [] : []) }
         var attrs: [String: String] = [:]
         if let d = ((e["descriptions"] as? [String: Any])?["en"] as? [String: Any])?["value"] as? String { attrs["description"] = d }
         let links = ((e["sitelinks"] as? [String: Any]) ?? [:]).compactMap { k, v -> String? in
@@ -126,7 +125,14 @@ enum MusicWikidataParser {
             let code = String(l[..<i].dropLast(4)), t = String(l[l.index(after: i)...])
             if t != name, !aliases.contains(where: { $0.text == t }) { aliases.append(NameAlias(t, lang: code, source: "wikipedia-title")) }
         }
-        for (l, v) in labels where l != "en" { if let t = (v as? [String: Any])?["value"] as? String, t != name { aliases.append(NameAlias(t, lang: l, source: "wikidata")) } }
+        // A famous item carries labels in dozens of scripts. The film's own language comes first (its native title), then a bounded number of the rest, in a
+        // fixed order, so one item cannot flood the alias and search tables.
+        let labelCap = 12
+        var labelled = 0
+        for l in labels.keys.sorted(by: { ($0 == lang) != ($1 == lang) ? $0 == lang : $0 < $1 }) where l != "en" && labelled < labelCap {
+            guard let t = (labels[l] as? [String: Any])?["value"] as? String, t != name, !aliases.contains(where: { $0.text == t }) else { continue }
+            aliases.append(NameAlias(t, lang: l, source: "wikidata")); labelled += 1
+        }
         let y = statements(claims, "P577").compactMap(year).min()
         let film = MusicDraftRef.external(kind, ExternalID(.wikidata, item))
         b.drafts.append(MusicSourceDraft(film, MusicEntityDraft(kind: kind, name: name, lang: lang, year: y, attrs: attrs, externalIDs: ids, aliases: aliases)))

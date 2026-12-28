@@ -78,7 +78,7 @@ struct MusicHomeContinueCard: View {
     }
 
     private var label: String {
-        let base = "\(track.title), \(track.artistLine)"
+        let base = "\(track.shownTitle), \(track.artistLine)"
         guard isCurrent else { return base }
         return playing ? Localized.string("%@, playing now", base) : Localized.string("%@, paused", base)
     }

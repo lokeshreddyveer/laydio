@@ -40,6 +40,7 @@ enum YouTubeListReader {
         var tracks: [MusicTrack] = []
         var page: MusicPagination? = nil
         for _ in 0..<(maxSongs / 25 + 4) {
+            try Task.checkCancellation()   // a cancelled import stops asking for pages
             let got: MusicPage<MusicTrack>
             do { got = try await p.playlistTracks(id: link.id, page: page) }
             catch MusicError.notFound { throw ImportError.private }
@@ -47,7 +48,7 @@ enum YouTubeListReader {
             tracks += got.items
             guard let next = got.next, tracks.count < maxSongs else { break }
             page = next
-            try? await Task.sleep(for: .milliseconds(Int.random(in: 300...600)))
+            try await Task.sleep(for: .milliseconds(Int.random(in: 300...600)))
         }
         guard !tracks.isEmpty else { throw ImportError.empty }
         var seen = Set<String>(), rows: [ImportSourceTrack] = []

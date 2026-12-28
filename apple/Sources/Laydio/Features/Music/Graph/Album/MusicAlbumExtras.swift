@@ -237,7 +237,19 @@ final class MusicAlbumExtrasModel {
     private(set) var info = MusicAlbumInfo()
     private(set) var infoPhase = Phase.idle
     private(set) var makers: [MusicEntityID: MusicAlbumTrackMakers] = [:]
-    private(set) var prefs = MusicAlbumPrefs.load()
+    /// The saved choices, read from storage the first time a page asks (building the model decodes nothing).
+    private(set) var prefs: MusicAlbumPrefs {
+        get {
+            _ = prefsRevision
+            if let p = storedPrefs { return p }
+            let p = MusicAlbumPrefs.load()
+            storedPrefs = p
+            return p
+        }
+        set { storedPrefs = newValue; prefsRevision += 1 }
+    }
+    private var prefsRevision = 0
+    @ObservationIgnored private var storedPrefs: MusicAlbumPrefs?
     private(set) var concept: MusicEntityID?
 
     @ObservationIgnored private var tasks: [String: Task<Void, Never>] = [:]

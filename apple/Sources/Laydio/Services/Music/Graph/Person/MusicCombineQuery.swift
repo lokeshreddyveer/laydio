@@ -71,13 +71,11 @@ enum MusicCombineRules {
         return MusicFieldArbiter.decide(field: .language, evidence: ev)
     }
 
-    /// "te", "tel", "Telugu" and "telugu" all name one language: compared on the first two letters of the code, or the code of the full name.
+    /// "te", "tel", "Telugu" and "telugu" all name one language. Compared by the same key everything else uses, so a longer code never matches a shorter one
+    /// by its first letters ("kok" Konkani is not "ko" Korean).
     static func sameLanguage(_ stored: String?, _ wanted: String) -> Bool {
-        guard let s = stored?.trimmingCharacters(in: .whitespaces).lowercased(), !s.isEmpty else { return false }
-        let w = wanted.lowercased()
-        if s == w || s.hasPrefix(w) || w.hasPrefix(s) && s.count >= 2 { return true }
-        let named = Locale(identifier: "en").localizedString(forLanguageCode: w)?.lowercased()
-        return named.map { s == $0 } ?? false
+        guard let s = stored?.trimmingCharacters(in: .whitespaces), !s.isEmpty else { return false }
+        return languageKey(s) == languageKey(wanted)
     }
 
     /// The film industry a language usually stands for. It is worked out from the language alone, so the screen says "by language": a film in two languages

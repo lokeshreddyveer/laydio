@@ -14,8 +14,8 @@ enum MusicShareSubject {
         switch self {
         case .track(let t, _): t.artistLine
         case .album(let a): a.artists.map(\.name).joined(separator: ", ")
-        case .artist: "Artist"
-        case .playlist(let p): MusicSourceText.clean(p.owner) ?? "Playlist"
+        case .artist: Localized.string("Artist")
+        case .playlist(let p): MusicSourceText.clean(p.owner) ?? Localized.string("Playlist")
         }
     }
     var thumbs: [MusicThumbnail] {
@@ -144,8 +144,7 @@ struct MusicShareDialog: View {
         VStack(alignment: .leading, spacing: Spacing.xs) {
             HStack(spacing: Spacing.sm) {
                 Toggle("Start at", isOn: $useStart).laydioCheckbox().font(Typography.body).atlas("control.music.shareStartAt")
-                TextField("0:00", text: $startText).textFieldStyle(.plain).frame(width: 64).multilineTextAlignment(.center)
-                    .onChange(of: startText) { _, new in if !new.isEmpty { useStart = true } }
+                TextField("0:00", text: Binding(get: { startText }, set: { startText = $0; if !$0.isEmpty { useStart = true } })).textFieldStyle(.plain).frame(width: 64).multilineTextAlignment(.center)
                     .accessibilityLabel("Start time")
                 Spacer()
             }
@@ -159,7 +158,7 @@ struct MusicShareDialog: View {
     }
 
     @ViewBuilder private func privacyRows(_ p: MusicPlaylist) -> some View {
-        if !p.isPublic {
+        if !p.isPublic, !isPublic {
             Label("Anyone with this link will get an error until the playlist is public.", systemImage: "exclamationmark.triangle")
                 .font(Typography.caption).foregroundStyle(ColorTokens.warning)
         }

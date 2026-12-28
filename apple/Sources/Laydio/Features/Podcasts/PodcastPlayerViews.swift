@@ -36,12 +36,15 @@ struct PodcastPlayerBar: View {
                         Button { player.toggle() } label: { Image(systemName: player.isPlaying ? "pause.circle.fill" : "play.circle.fill").font(.system(size: 34)) }
                             .accessibilityLabel(player.isPlaying ? "Pause" : "Play").keyboardShortcut(.space, modifiers: [.option]).atlas("control.podcasts.player")
                         Button { player.skipForward() } label: { Image(systemName: "goforward.\(skip(player.library.skipForward(for: c.feedURL)))").font(.laydio(18)) }.accessibilityLabel("Forward").atlas("control.podcasts.player")
-                        Button { player.next() } label: { Image(systemName: "forward.end.fill").font(.laydio(14)) }.disabled(player.library.queue.isEmpty).accessibilityLabel("Next episode").atlas("control.podcasts.player")
+                        Button { player.next() } label: { Image(systemName: "forward.end.fill").font(.laydio(14)) }.disabled(!player.hasNext).accessibilityLabel("Next episode").atlas("control.podcasts.player")
                     }
                     .buttonStyle(.plain).foregroundStyle(ColorTokens.textPrimary).atlas("control.podcasts.player")
                     HStack(spacing: 8) {
                         Text(verbatim: PodcastTime.clock(player.position)).font(Typography.timestamp).foregroundStyle(ColorTokens.textSecondary).frame(width: 52, alignment: .trailing)
-                        PodcastScrubber(fraction: player.duration > 0 ? player.position / player.duration : 0, onChange: { player.seek(to: $0 * player.duration) }).frame(height: 14)
+                        PodcastScrubber(fraction: player.duration > 0 ? player.position / player.duration : 0, onChange: { player.seek(to: $0 * player.duration) },
+                                        valueText: Localized.string("%1$@ of %2$@", PodcastTime.clock(player.position), PodcastTime.clock(player.duration)),
+                                        step: player.duration > 0 ? Double(player.library.skipForward(for: c.feedURL)) / player.duration : 0.05)
+                            .frame(height: 14).accessibilityLabel(Localized.string("Seek"))
                         Text(verbatim: "-" + PodcastTime.clock(max(0, player.duration - player.position))).font(Typography.timestamp).foregroundStyle(ColorTokens.textSecondary).frame(width: 56, alignment: .leading)
                     }
                 }

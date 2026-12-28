@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import Laydio
 
-@MainActor @Suite("Round 14 fixes") struct Round14FixesTests {
+@MainActor @Suite("Regression set 14") struct RegressionSet14Tests {
     @Test func aFullLanguageNameIsLookedUpNotCutToTwoLetters() {
         #expect(MusicPersonReader.languageCode("malayalam") == "ml", "not \"ma\", which is Marathi's neighbour")
         #expect(MusicPersonReader.languageCode("kannada") == "kn")

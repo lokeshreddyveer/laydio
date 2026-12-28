@@ -28,7 +28,7 @@ struct MusicLyricsRecordingTransport: MusicHTTPTransport {
     }
 }
 
-/// Per source: how many lookups in a row failed hard. After three the source is left out for the rest of the session.
+/// Per source: how many lookups in a row failed hard. After three the source is left out for `coolOff` (90 s), then tried once again.
 @MainActor
 final class MusicLyricsHealth {
     static let threshold = 3

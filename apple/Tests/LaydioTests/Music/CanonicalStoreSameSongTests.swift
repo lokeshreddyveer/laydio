@@ -46,3 +46,18 @@ import Testing
         #expect(MusicCanonicalStore.sameSong(MusicCatalogCanon.make(from: a), MusicCatalogCanon.make(from: again)))
     }
 }
+
+@Suite("Catalogue cache: the wipe wins over a write already under way") struct CanonicalStoreWipeRaceTests {
+    @Test func aFlushThatTookItsSnapshotBeforeClearDoesNotBringTheFileBack() {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("canon-wipe-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let store = MusicCanonicalStore(file: file)
+        let t = MusicTrack(id: "a", providerID: "graph", title: "Song", durationMs: 200_000, artists: [MusicArtistRef(id: "", name: "Singer")])
+        var c = MusicCatalogCanon.make(from: t)
+        c.seenOn = [t.uid]
+        _ = store.put(c)
+        store.beforeWrite = { store.clear() }   // the wipe lands between the snapshot and the write
+        store.flush()
+        #expect(!FileManager.default.fileExists(atPath: file.path))
+    }
+}

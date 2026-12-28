@@ -206,9 +206,7 @@ struct MusicPersonHeaderView: View {
                 }
                 if let link {
                     Button(Localized.string("Copy link")) { MusicShare.copy(link); MusicToasts.shared.show(Localized.string("Link copied.")) }.atlas("control.music.artistCopyLink")
-                    #if os(macOS)
                     Button(Localized.string("Share…")) { MusicShare.showPicker(for: link) }.atlas("control.music.artistShare")
-                    #endif
                 }
                 if let artist {
                     let hidden = MusicHiddenRecommendations.shared.isHidden(artist: artist)

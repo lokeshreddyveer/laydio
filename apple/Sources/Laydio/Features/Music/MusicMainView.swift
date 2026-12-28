@@ -129,7 +129,6 @@ struct MusicMainView: View {
             #endif
             MusicDebugLog.log("shell", "music view appeared, section \(hub.nav.section.rawValue)"); restoreIfNeeded(); startAutomation() }
         .onDisappear { saveScroll(); chrome.panelOccupiedWidth = 0; MusicSidebarDialogs.shared.dismissAll() }
-        .onChange(of: hub.player.current == nil) { _, none in if none { hub.expandedPlayer = false } }
         .onChange(of: hub.nav) { old, new in MusicPerfProbe.shared.mark(.pageOpen, new.top.map { String(describing: $0).prefix(40).description } ?? new.section.rawValue); MusicDebugLog.log("nav", "\(old.section.rawValue)+\(old.stack.count) -> \(new.section.rawValue)+\(new.stack.count) top \(new.top.map { String(describing: $0).prefix(80) } ?? "-")"); trackNavigation(from: old, to: new) }
         .onChange(of: chrome.sidebarToggleRequest) { _, _ in if chrome.canToggleSidebar { toggleSidebar() } }
         .onChange(of: chrome.panelToggleRequest) { _, _ in if chrome.canTogglePanel { panelState.toggleOpen(shown: chrome.panelShown) } }

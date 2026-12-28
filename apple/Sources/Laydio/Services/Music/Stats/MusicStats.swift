@@ -293,6 +293,8 @@ final class MusicStats {
     // MARK: control
 
     func flush() { settle(); store.flush() }
+    /// Saves without ending the play in progress (the app only went to the background).
+    func writeOnly() { store.flush() }
 
     /// Deletes every counted play and song record (and so empties On Repeat).
     func clear() {

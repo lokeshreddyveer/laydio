@@ -23,13 +23,18 @@ func ytmWithTimeout<T: Sendable>(_ seconds: TimeInterval, _ op: @escaping @Senda
     }
 }
 
-/// Passes cookie values YouTube rotated on a response to the session, but only for requests that carried a cookie.
+/// Passes cookie values YouTube rotated on a response to the session, but only for requests that carried the signed-in cookies. A guest request with its own
+/// consent cookie (the watch-page fallback) must not overwrite the account's values.
 struct YTMCookieRotatingTransport: MusicHTTPTransport {
     let inner: MusicHTTPTransport
     let session: YouTubeMusicSession
+    static func carriesLogin(_ cookieHeader: String?) -> Bool {
+        guard let h = cookieHeader else { return false }
+        return h.split(separator: ";").contains { let n = $0.trimmingCharacters(in: .whitespaces); return n.hasPrefix("SAPISID=") || n.hasPrefix("__Secure-3PAPISID=") }
+    }
     func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         let (d, r) = try await inner.data(for: request)
-        if request.value(forHTTPHeaderField: "cookie") != nil, let url = request.url {
+        if Self.carriesLogin(request.value(forHTTPHeaderField: "cookie")), let url = request.url {
             let fields = r.allHeaderFields.reduce(into: [String: String]()) { if let k = $1.key as? String, let v = $1.value as? String { $0[k] = v } }
             let cookies = HTTPCookie.cookies(withResponseHeaderFields: fields, for: url)
                 .filter { !$0.name.isEmpty && !$0.value.isEmpty }.map { (name: $0.name, value: $0.value) }
@@ -111,7 +116,11 @@ struct YouTubeMusicClient: Sendable {
               embedVideoID: String? = nil, identityOverride: String? = nil) async throws -> YTMResponse {
         guard let url = Self.url(for: path) else { throw MusicError.network("bad address") }
         let identity = identity(key)
-        let snap = await snapshot()
+        var snap = await snapshot()
+        if mode == .anonymous {
+            // An anonymous request must not be tied to the account: it carries the guest visitor id, never the signed-in one.
+            snap = YouTubeMusicSessionSnapshot(visitorData: await visitor.value(http: http, now: now()))
+        }
         var lastError: Error = MusicError.network("no answer")
         for attempt in 0..<3 {
             var payload = body
@@ -123,12 +132,19 @@ struct YouTubeMusicClient: Sendable {
                 return YTMResponse(root: obj)
             } catch {
                 lastError = error
-                guard attempt < 2, let delay = Self.retryDelay(for: error, attempt: attempt) else { throw error }
+                // Creating a playlist or adding to one is not idempotent: after a timeout or a 5xx the first request may have been done, and a second one would make a copy.
+                // Only an answer that says the request was refused for rate (nothing was done) is safe to repeat.
+                var rateLimited = false
+                if case MusicError.rateLimited = error { rateLimited = true }
+                guard attempt < 2, let delay = Self.retryDelay(for: error, attempt: attempt), rateLimited || !Self.writesOnce(path) else { throw error }
                 await sleep(delay)
             }
         }
         throw lastError
     }
+
+    /// Paths whose request changes the person's account in a way a repeat would double.
+    static func writesOnce(_ path: String) -> Bool { path == YTMWriteBodies.Path.createPlaylist || path == YTMWriteBodies.Path.edit }
 
     /// Seconds to wait before another attempt, or nil when the error is final.
     static func retryDelay(for error: Error, attempt: Int) -> TimeInterval? {

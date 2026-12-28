@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import Laydio
 
-@MainActor @Suite("Round 12 fixes") struct Round12FixesTests {
+@MainActor @Suite("Regression set 12") struct RegressionSet12Tests {
     @Test func anAlbumWhoseIdIsItsOwnTitleHasNoPage() {
         #expect(!MusicAlbumRef(id: "", title: "Pushpa").hasPage)
         #expect(!MusicAlbumRef(id: "Pushpa", title: "Pushpa").hasPage, "a text-only album arrives with its title as its id")

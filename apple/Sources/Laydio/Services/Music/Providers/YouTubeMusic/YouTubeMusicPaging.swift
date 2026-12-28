@@ -130,15 +130,24 @@ enum YTMPlaylistJoin {
     }
 }
 
+/// The library toggles of the rows on continuation pages, gathered while the pages are read (the first page's come from its own root).
+final class YTMToggleBag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var map: [String: MusicLibraryToggle] = [:]
+    func add(from root: Any?) { let found = YTMLibraryToggleParser.toggles(in: root); lock.withLock { for (k, v) in found where map[k] == nil { map[k] = v } } }
+    var all: [String: MusicLibraryToggle] { lock.withLock { map } }
+}
+
 extension YouTubeMusicClient {
-    private func fetchPlaylistPage(_ token: String, start: Int) async -> YTMPlaylistJoin.Page? {
+    private func fetchPlaylistPage(_ token: String, start: Int, toggles: YTMToggleBag? = nil) async -> YTMPlaylistJoin.Page? {
         guard let r = try? await browseContinuation(token) else { return nil }
+        toggles?.add(from: r.root)
         let p = YTMPageParser.parsePlaylistContinuation(r.root)
         return YTMPlaylistJoin.Page(start: start, rows: p.rows, nextToken: p.next, nextPosition: p.next.flatMap(YTMPlaylistToken.init)?.position)
     }
 
     /// All rows of a playlist after the first page. `total` (the header's track count) enables parallel paging.
-    func remainingPlaylistRows(firstRows: [YTMRow], token firstToken: String?, total: Int?, state: YTMPagingState, maxPages: Int = 60) async throws -> [YTMRow] {
+    func remainingPlaylistRows(firstRows: [YTMRow], token firstToken: String?, total: Int?, state: YTMPagingState, maxPages: Int = 60, toggles: YTMToggleBag? = nil) async throws -> [YTMRow] {
         var acc = firstRows
         var token = firstToken
         var pages = 0
@@ -147,10 +156,10 @@ extension YouTubeMusicClient {
             if await state.parallelAllowed, let total, let t = YTMPlaylistToken(tok), t.position < total {
                 let starts = (1...3).map { t.position + 100 * $0 }.filter { $0 < total }
                 let extraTokens = starts.map { ($0, t.rewritten(position: $0)) }
-                async let real = fetchPlaylistPage(tok, start: t.position)
+                async let real = fetchPlaylistPage(tok, start: t.position, toggles: toggles)
                 var extras: [YTMPlaylistJoin.Page?] = []
                 await withTaskGroup(of: (Int, YTMPlaylistJoin.Page?).self) { g in
-                    for (i, e) in extraTokens.enumerated() { g.addTask { (i, await self.fetchPlaylistPage(e.1, start: e.0)) } }
+                    for (i, e) in extraTokens.enumerated() { g.addTask { (i, await self.fetchPlaylistPage(e.1, start: e.0, toggles: toggles)) } }
                     var tmp = [YTMPlaylistJoin.Page?](repeating: nil, count: extraTokens.count)
                     for await (i, p) in g { tmp[i] = p }
                     extras = tmp
@@ -167,6 +176,7 @@ extension YouTubeMusicClient {
                 if !joinedAll { await state.disableParallel() }
             } else {
                 guard let r = try? await browseContinuation(tok) else { return acc }
+                toggles?.add(from: r.root)
                 let p = YTMPageParser.parsePlaylistContinuation(r.root)
                 if p.rows.isEmpty { return acc }
                 acc += p.rows

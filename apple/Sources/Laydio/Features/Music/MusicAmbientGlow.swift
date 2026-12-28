@@ -117,6 +117,8 @@ struct MusicAmbientGlowView: View {
     @State private var size = CGSize(width: 16, height: 9)
 
     private var on: Bool { enabled ?? setting }
+    /// The cover task restarts when the setting is switched on later, not only when the cover changes.
+    private struct CoverKey: Equatable { var url: String?; var on: Bool }
     private struct LoopKey: Equatable { var playing: Bool; var on: Bool; var reduce: Bool; var video: Bool }
 
     var body: some View {
@@ -128,7 +130,7 @@ struct MusicAmbientGlowView: View {
         .background(GeometryReader { g in Color.clear.onChange(of: g.size, initial: true) { _, s in size = s; model.aspect = s.height > 0 ? Double(s.width / s.height) : 16.0 / 9.0 } })
         .allowsHitTesting(false)
         .accessibilityHidden(true)
-        .task(id: cover.best(minSide: 400)) { if on { await model.setCover(cover.best(minSide: 400)) } }
+        .task(id: CoverKey(url: cover.best(minSide: 400), on: on)) { if on { await model.setCover(cover.best(minSide: 400)) } }
         .task(id: LoopKey(playing: isPlaying, on: on, reduce: reduceMotion, video: expectsVideo)) {
             model.picture = picture
             guard on else { model.stop(); return }

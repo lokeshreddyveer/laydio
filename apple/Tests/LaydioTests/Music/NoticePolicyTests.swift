@@ -142,7 +142,7 @@ struct NoticePolicyTests {
     @MainActor @Test func inboxIsCappedAndPersisted() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("notices-" + UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let suite = UserDefaults(suiteName: "notices-" + UUID().uuidString)!
+        let suite = TestDefaults.make("notices-" + UUID().uuidString)!
         let n = MusicNotifier(directory: dir, defaults: suite)
         for i in 0..<120 { n.recordToast(Toast(text: "m\(i)", symbol: "bell", kind: i == 0 ? .error : .info)) }
         #expect(n.inbox.count == MusicNoticeState.inboxLimit)
@@ -150,5 +150,16 @@ struct NoticePolicyTests {
         n.setScenario(.podcasts, on: false)
         #expect(!n.prefs.isOn(.podcasts))
         n.markAllRead(); #expect(n.unread == 0)
+    }
+
+    @MainActor @Test func theInboxIsOnDiskAfterAFlushWithoutWaitingForTheSaveDelay() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("notices-" + UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let suite = TestDefaults.make("notices-" + UUID().uuidString)!
+        let n = MusicNotifier(directory: dir, defaults: suite)
+        n.recordToast(Toast(text: "kept", symbol: "bell", kind: .info))
+        n.flush()
+        let again = MusicNotifier(directory: dir, defaults: TestDefaults.make("notices-" + UUID().uuidString)!)
+        #expect(again.inbox.first?.title == "kept")
     }
 }

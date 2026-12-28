@@ -38,6 +38,10 @@ struct PodcastScrubber: View {
     var thickness: CGFloat = 4
     /// Reports every step of the drag, not just its end (a volume slider is heard as it moves; a seek bar seeks once, on release).
     var live = false
+    /// What VoiceOver says for the position (such as "1:20 of 3:45"); the percentage when not given.
+    var valueText: String?
+    /// How far one VoiceOver swipe moves, as a fraction of the whole bar.
+    var step: Double = 0.05
     @State private var dragging: Double?
     @State private var hovering = false
     @Environment(\.laydioAccent) private var accent
@@ -57,8 +61,8 @@ struct PodcastScrubber: View {
             .onHover { hovering = $0 }
             .animation(AnimationTokens.hover, value: hovering)
         }
-        .accessibilityElement().accessibilityValue("\(Int(fraction * 100)) percent")
-        .accessibilityAdjustableAction { d in onChange(min(1, max(0, fraction + (d == .increment ? 0.05 : -0.05)))) }
+        .accessibilityElement().accessibilityValue(valueText ?? Localized.string("%@ percent", String(Int(fraction * 100))))
+        .accessibilityAdjustableAction { d in onChange(min(1, max(0, fraction + (d == .increment ? step : -step)))) }
     }
 }
 

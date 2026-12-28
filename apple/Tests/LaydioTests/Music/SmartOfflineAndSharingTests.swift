@@ -42,7 +42,7 @@ struct SmartOfflinePlanTests {
 
     @Test func itIsOffUntilSwitchedOn() {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("so-" + UUID().uuidString, isDirectory: true)
-        let hub = MusicHub(directory: dir, defaults: UserDefaults(suiteName: "so-" + UUID().uuidString)!)
+        let hub = MusicHub(directory: dir, defaults: TestDefaults.make("so-" + UUID().uuidString)!)
         #expect(hub.smartOffline.isOn == false)
         #expect(hub.smartOffline.wifiOnly == true)
         #expect(hub.smartOffline.limitGB == 2)
@@ -76,6 +76,15 @@ struct SharePlayStateTests {
         #expect(cut.tracks.allSatisfy { $0.thumbnails.isEmpty })
     }
 
+    @Test func aLiveQueueKeepsItsSongsAfterTheCut() {
+        var q = MusicQueue()
+        q.replace(with: (0..<80).map { song("\($0)", "S\($0)") }, startAt: 10)
+        let cut = MusicSharePlayState.trimmed(q.snapshot(position: 3))
+        let received = MusicQueue(snapshot: cut)
+        #expect(received.count == MusicSharePlayState.maxTracks)
+        #expect(received.current?.track.title == "S10")
+    }
+
     @Test func thePlaceMovesOnOnlyWhilePlaying() {
         let snap = MusicQueue.Snapshot(tracks: [song("1", "a")], index: 0, shuffle: false, repeatMode: .off, position: 0)
         var s = MusicSharePlayState(sender: "x", stamp: 100, trackUID: "p:1", isPlaying: true, position: 10, snapshot: snap)
@@ -89,19 +98,20 @@ struct SharePlayStateTests {
 struct VoiceCommandTests {
     @Test func theNewCommandsAreKnownAndScoped() {
         #expect(MusicCommandName(rawValue: "playSong")?.takesArgument == true)
-        #expect(MusicCommandName.playSong.scope == .library && MusicCommandName.identifySong.scope == .navigate)
+        #expect(MusicCommandName.playSong.scope == .library && MusicCommandName.identifySong.scope == .control)
+        #expect(!MusicAutomationSource.link.defaultScopes.contains(MusicCommandName.identifySong.scope), "a link never starts the microphone by default")
     }
 
     @Test func aSongOrArtistNeedsAName() {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("vc-" + UUID().uuidString, isDirectory: true)
-        let hub = MusicHub(directory: dir, defaults: UserDefaults(suiteName: "vc-" + UUID().uuidString)!)
+        let hub = MusicHub(directory: dir, defaults: TestDefaults.make("vc-" + UUID().uuidString)!)
         let r = MusicAutomation.perform(MusicCommandCall(name: "playSong", argument: "  "), from: .palette, hub: hub)
         #expect(r.ok == false)
     }
 
     @Test func aSongThePersonAlreadyHasIsFoundBeforeAnySearch() {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("vc-" + UUID().uuidString, isDirectory: true)
-        let hub = MusicHub(directory: dir, defaults: UserDefaults(suiteName: "vc-" + UUID().uuidString)!)
+        let hub = MusicHub(directory: dir, defaults: TestDefaults.make("vc-" + UUID().uuidString)!)
         hub.library.toggleLike(song("9", "Kissme Hello"))
         #expect(MusicVoice.ownMatch("kissme hello", hub: hub)?.id == "9")
         #expect(MusicVoice.ownMatch("something else", hub: hub) == nil)

@@ -74,12 +74,15 @@ final class MusicListeningModes {
     func set(_ new: MusicListeningMode, hub: MusicHub) {
         guard new != mode else { return }
         let old = MusicModeProfile.of(mode)
-        if mode != .standard { restore(hub: hub) }
+        if mode != .standard { restore(hub: hub, shuffle: old.keepsOrder) }
         mode = new
         UserDefaults.app.set(new.rawValue, forKey: Self.key)
         let p = MusicModeProfile.of(new)
+        // The audio tap follows the new mode's rules (a mode that hides the visualizer turns it off; leaving it lets an open visualizer have its tap again).
+        MusicVisualizerUse.refresh(hub)
+        // After the new mode is stored, so the signal path reads the mode it now has (leaving a bypassing mode brings the effects back at once).
+        if old.bypassesSignalProcessing || p.bypassesSignalProcessing { hub.player.modeChangedSignalPath() }
         guard new != .standard else { MusicDebugLog.log("mode", "back to normal"); return }
-        _ = old
         saveBackup(hub: hub)
         MusicDebugLog.log("mode", "mode \(new.rawValue)")
         let player = hub.player
@@ -96,7 +99,6 @@ final class MusicListeningModes {
         if p.showsInformation { MusicContextPanelState.shared.show(.credits) }
         if p.fullScreenArtwork { MusicChromeState.shared.visualizerOpen = true }
         if p.pausesBackgroundWork || p.noVisualizer { player.setVisualizer(false) }
-        if p.bypassesSignalProcessing { player.modeChangedSignalPath() }
         MusicToasts.shared.show(Localized.string("%@ mode", new.title), kind: .info)
     }
 
@@ -106,12 +108,13 @@ final class MusicListeningModes {
         if let d = try? JSONEncoder().encode(b) { UserDefaults.app.set(d, forKey: Self.backupKey) }
     }
 
-    private func restore(hub: MusicHub) {
+    /// `shuffle` is true only when the mode being left had turned shuffle off itself; otherwise the person's own choice stays.
+    private func restore(hub: MusicHub, shuffle: Bool) {
         guard let d = UserDefaults.app.data(forKey: Self.backupKey), let b = try? JSONDecoder().decode(Backup.self, from: d) else { return }
         hub.player.setAutoplay(b.endless)
+        if shuffle, hub.player.shuffle != b.shuffle { hub.player.shuffle = b.shuffle }
         MusicPrivateListening.shared.isOn = b.privateOn
         UserDefaults.app.set(b.seekBack, forKey: MusicSeekPrefs.backKey); UserDefaults.app.set(b.seekForward, forKey: MusicSeekPrefs.forwardKey)
         UserDefaults.app.removeObject(forKey: Self.backupKey)
-        hub.player.modeChangedSignalPath()
     }
 }

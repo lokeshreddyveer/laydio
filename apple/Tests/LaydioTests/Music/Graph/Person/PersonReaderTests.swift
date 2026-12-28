@@ -189,6 +189,15 @@ import Testing
         #expect(await reader.readsSpent <= 6)
     }
 
+    @Test func namesAreReadInBatchesNotOnePerWork() async throws {
+        let w = try await PersonWorld.make()
+        let counted = CountingStore(w.store)
+        let d = try await build(w, w.mukesh, .singer, store: counted)
+        #expect(d.complete && d.section(.topSongs) != nil)
+        #expect(counted.batchCalls >= 1)
+        #expect(counted.entityCalls <= 8, "single entity reads: \(counted.entityCalls)")
+    }
+
     @Test func aStoreThatFailsSomeReadsStillYieldsTheRest() async throws {
         let w = try await PersonWorld.make()
         let flaky = FlakyGraph(base: w.store, failIncoming: [.playlistContains], failEntities: [w.lata])

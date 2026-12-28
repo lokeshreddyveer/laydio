@@ -16,7 +16,7 @@ struct ExploreChartDetailPage: View {
     @State private var showAll: Set<String> = []
     @State private var task: Task<Void, Never>?
     @State private var filtersOpen = false
-    @AppStorage(ExploreChartLayout.key) private var layoutChoice = ExploreChartLayout.grid.rawValue
+    @AppStorage(ExploreChartLayout.key, store: .app) private var layoutChoice = ExploreChartLayout.grid.rawValue
 
     /// Back restores the chart as it was left: its choice, the search and the movement filter (the scroll place is kept per destination by the page column).
     private var memoryKey: String { initialID }

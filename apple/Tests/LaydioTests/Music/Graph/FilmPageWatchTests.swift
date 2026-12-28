@@ -81,7 +81,7 @@ import Testing
         await MainActor.run { model.close() }
     }
 
-    // Laydio: the test of Watch Movie handing audio to the video player is gone; Laydio has no video player (see MIGRATION.md).
+    // Laydio: the test of Watch Movie handing audio to the video player is gone; Laydio has no video player.
 }
 
 /// Films with TMDB ids for the Watch Movie cases.

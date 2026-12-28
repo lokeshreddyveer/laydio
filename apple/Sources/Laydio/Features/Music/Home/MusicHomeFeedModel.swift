@@ -470,7 +470,11 @@ final class MusicHomeFeedModel {
         if graphAvoid?.seed != seed { graphAvoid = (seed, Self.recentBecause(defaults)) }
         let result = await build(graphAvoid?.songs ?? [])
         // A newer compose started while this one was building: its graph wins, this answer is dropped.
-        guard built == generation, !Task.isCancelled else { return nil }
+        guard built == generation, !Task.isCancelled else {
+            // Stopped (the person left the page) and nothing newer has taken over: the skeleton must not stay waiting for an answer that will not come.
+            if built == generation, graphPhase == .loading { graphPhase = .idle }
+            return nil
+        }
         if newDraw, let shown = result.shelves.first(where: { $0.id == "fill.related.byComposer" })?.seeds.first { Self.noteBecause(shown, defaults) }
         let shelves = result.shelves.filter { $0.tiles.count >= HomeEngine.minItems }
         graph = newDraw ? shelves : MusicFillModel.merge(old: graph, new: shelves)

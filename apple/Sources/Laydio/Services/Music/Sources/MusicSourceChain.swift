@@ -375,8 +375,8 @@ final class MusicSourceChain {
         guard isAllowed else { return .exhausted }
         let all = members(for: quality)
         guard all.contains(where: { if case .addon = $0.kind { true } else { false } }) else { return .notUsed }
-        // Sources that failed lately are asked last, not never: when every source is resting they are all asked, so a track is never refused
-        // while a source remains untried.
+        // Sources that failed lately are left out while any other source is rested; only when every source is resting are they all asked, so a track is
+        // never refused while a source remains untried.
         let rested = all.filter { !failures.isSkipped($0.id) }
         let live = rested.isEmpty ? all : rested
         let opts = Options(request: AddonRequest(quality), quality: quality, strictLengthSeconds: nil, probeLength: store.checkFileLength, earlyExit: true, budget: raceBudget, http: http)

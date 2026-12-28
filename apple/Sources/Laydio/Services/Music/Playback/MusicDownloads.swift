@@ -506,11 +506,11 @@ final class MusicDownloads {
         let name = freeName(for: track, ext: extensions[id] ?? "m4a")
         let dest = directory.appendingPathComponent(name)
         do {
-            if fm.fileExists(atPath: dest.path) { _ = try fm.replaceItemAt(dest, withItemAt: staged) } else { try fm.moveItem(at: staged, to: dest) }
-            let size = ((try? fm.attributesOfItem(atPath: dest.path))?[.size] as? NSNumber)?.int64Value ?? meters[id]?.bytes ?? items[i].bytes
+            // The size is read from the staged file, because the sidecar must be written together with the move.
+            let size = ((try? fm.attributesOfItem(atPath: staged.path))?[.size] as? NSNumber)?.int64Value ?? meters[id]?.bytes ?? items[i].bytes
             let sidecar = DownloadSidecar(track: track, fileName: name, bytes: size, savedAt: Date())
             let data = try JSONEncoder().encode(sidecar)
-            try data.write(to: directory.appendingPathComponent(name + Self.sidecarSuffix), options: .atomic)
+            try Self.install(staged: staged, at: dest, sidecar: data, sidecarURL: directory.appendingPathComponent(name + Self.sidecarSuffix))
             items[i].fileName = name; items[i].note = note; items[i].bytes = size; items[i].progress = 1; items[i].state = .done
             meters[id]?.fraction = 1; meters[id]?.bytes = size; meters[id] = nil
         } catch {
@@ -522,17 +522,37 @@ final class MusicDownloads {
         pump()
     }
 
-    /// A file name that does not collide with a different track's file.
+    /// A file name that does not collide with a different track's file, listed or not.
     private func freeName(for track: MusicTrack, ext: String) -> String {
-        let first = Self.fileName(for: track, ext: ext)
+        let own = items.first { $0.id == track.uid }?.fileName
         let taken = Set(items.filter { $0.id != track.uid }.compactMap(\.fileName))
-        if !taken.contains(first) { return first }
+        return Self.freeName(for: track, ext: ext, taken: taken, own: own) { FileManager.default.fileExists(atPath: self.directory.appendingPathComponent($0).path) }
+    }
+
+    /// A name is free when no other listed track uses it and no file by that name is on disk (an audio file whose sidecar is gone is not
+    /// overwritten). The track's own earlier file may be replaced.
+    nonisolated static func freeName(for track: MusicTrack, ext: String, taken: Set<String>, own: String?, exists: (String) -> Bool) -> String {
+        func free(_ name: String) -> Bool { !taken.contains(name) && (name == own || !exists(name)) }
+        let first = fileName(for: track, ext: ext)
+        if free(first) { return first }
         let stem = (first as NSString).deletingPathExtension
         for n in 2...99 {
             let candidate = "\(stem) (\(n)).\(ext)"
-            if !taken.contains(candidate) { return candidate }
+            if free(candidate) { return candidate }
         }
         return stem + " " + UUID().uuidString.prefix(6) + "." + ext
+    }
+
+    /// Moves the finished file into place and writes its sidecar. If the sidecar cannot be written, a file that was new is taken out again,
+    /// so no audio is left that the list cannot see.
+    nonisolated static func install(staged: URL, at dest: URL, sidecar: Data, sidecarURL: URL) throws {
+        let fm = FileManager.default
+        let replacing = fm.fileExists(atPath: dest.path)
+        if replacing { _ = try fm.replaceItemAt(dest, withItemAt: staged) } else { try fm.moveItem(at: staged, to: dest) }
+        do { try sidecar.write(to: sidecarURL, options: .atomic) } catch {
+            if !replacing { try? fm.removeItem(at: dest) }
+            throw error
+        }
     }
 
     private func fail(_ id: String, _ message: String) {
@@ -566,10 +586,11 @@ final class MusicDownloads {
             if n.hasPrefix(".partial-") { try? fm.removeItem(at: directory.appendingPathComponent(n)); continue }
             guard n.hasSuffix(Self.sidecarSuffix) else { continue }
             let sidecarURL = directory.appendingPathComponent(n)
-            guard let data = try? Data(contentsOf: sidecarURL), let s = try? JSONDecoder().decode(DownloadSidecar.self, from: data),
-                  fm.fileExists(atPath: directory.appendingPathComponent(s.fileName).path) else {
-                try? fm.removeItem(at: sidecarURL); continue
-            }
+            // A sidecar that cannot be read is left alone (its audio file may still be recoverable); only one whose audio is gone is removed.
+            guard let data = try? Data(contentsOf: sidecarURL), let s = try? JSONDecoder().decode(DownloadSidecar.self, from: data) else { continue }
+            guard fm.fileExists(atPath: directory.appendingPathComponent(s.fileName).path) else { try? fm.removeItem(at: sidecarURL); continue }
+            // A sidecar an earlier build wrote with a server login in a cover address is written again without it (the track decoded clean).
+            if let text = String(data: data, encoding: .utf8), text.contains("getCoverArt"), text.contains("&t="), let clean = try? JSONEncoder().encode(s) { try? clean.write(to: sidecarURL, options: .atomic) }
             found.append(MusicDownloadItem(track: s.track, state: .done, progress: 1, bytes: s.bytes, fileName: s.fileName))
         }
         items = found.sorted { $0.track.title.localizedCaseInsensitiveCompare($1.track.title) == .orderedAscending }

@@ -142,7 +142,8 @@ final class MusicSongPageModel {
 
     /// Lists the copies that can play this song. Reading only: the matcher's dry run and the provider candidate lists open no stream.
     func loadSources() {
-        guard sourcesState == .idle, let base = matchBase else { return }
+        guard sourcesState.canSearchCopies(foundNothing: sourcesSearched || track == nil), let base = matchBase else { return }
+        sourcesSearched = false
         sourcesState = .loading
         tasks["sources"]?.cancel()
         tasks["sources"] = Task { [weak self] in

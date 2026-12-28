@@ -68,7 +68,7 @@ struct MusicArtistSongsView: View {
 
     @ViewBuilder private func actions(_ list: [MusicPersonEntry]) -> some View {
         let cap = MusicArtistPlayCap.songs
-        HStack(spacing: MusicSpace.xs) {
+        MusicGraphFlowLayout(spacing: MusicSpace.xs, centered: true) {
             Button { Task { await playback.playSet(MusicArtistPlayCap.play(list), shuffle: false) } } label: { Label(Localized.string("Play these"), systemImage: "play.fill") }
                 .musicButton(.primary, size: .compact).disabled(list.isEmpty || playback.busy).atlas("control.music.artistSongsPlay")
             Button {

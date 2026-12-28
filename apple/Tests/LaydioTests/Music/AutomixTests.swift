@@ -105,7 +105,11 @@ enum SyntheticAudio {
     }
 
     @Test func noiseAndSilenceHaveNoTrustedGrid() {
-        let noise = (0..<Int(40 * SyntheticAudio.rate)).map { _ in Float.random(in: -0.3...0.3) }
+        var seed: UInt64 = 0x9E3779B97F4A7C15
+        let noise: [Float] = (0..<Int(40 * SyntheticAudio.rate)).map { _ in
+            seed = seed &* 6364136223846793005 &+ 1442695040888963407   // fixed seed: the same noise on every run
+            return Float(Double(seed >> 11) / Double(1 << 53)) * 0.6 - 0.3
+        }
         let a = MusicBeatAnalyzer.analyze(samples: noise, sampleRate: SyntheticAudio.rate)
         #expect(a.confidence < MusicAutomixPlanner.assistFloor)
         let silent = MusicBeatAnalyzer.analyze(samples: [Float](repeating: 0, count: Int(40 * SyntheticAudio.rate)), sampleRate: SyntheticAudio.rate)

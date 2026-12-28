@@ -198,3 +198,17 @@ import Testing
         #expect(actorSet.has(.film) && actorSet.has(.song))   // the actor page lists films and songs: no dead end at the end
     }
 }
+
+struct TrackContextCacheBoundTests {
+    @Test func redirectedSongsDoNotGrowTheCachePastItsLimit() async throws {
+        let g = MusicInMemoryGraph()
+        let reader = MusicTrackContextReader(store: g, capacity: 50)
+        for i in 0..<120 {
+            let a = try await g.upsert(MusicEntityDraft(kind: .recording, name: "A\(i)", externalIDs: [ExternalID(.canon, "a|\(i)")])).id
+            let b = try await g.upsert(MusicEntityDraft(kind: .recording, name: "B\(i)", externalIDs: [ExternalID(.canon, "b|\(i)")])).id
+            _ = try await g.mergeEntities(winner: b, loser: a, byUser: false)
+            _ = await reader.context(for: a)
+        }
+        #expect(await reader.cachedCount <= 50)
+    }
+}

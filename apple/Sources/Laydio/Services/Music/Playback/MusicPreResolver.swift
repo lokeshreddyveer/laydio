@@ -42,12 +42,12 @@ final class MusicPreResolver {
         guard allowed() else { cancelAll(); return [] }
         let t = now()
         warmed = warmed.filter { t.timeIntervalSince($0.value) < limits.recent }
-        let wanted = tracks.filter { $0.directStreams?.first.map { !(URL(string: $0.url)?.isFileURL ?? false) } ?? true }
-            .filter { warmed[$0.uid] == nil }
-            .prefix(limits.perHint)
-        // A newer hint replaces the older one: lookups that are not in the new list are cancelled.
-        let keep = Set(wanted.map(\.uid))
-        for (uid, task) in tasks where !keep.contains(uid) { task.cancel(); tasks[uid] = nil }
+        let requested = tracks.filter { $0.directStreams?.first.map { !(URL(string: $0.url)?.isFileURL ?? false) } ?? true }.prefix(limits.perHint)
+        let wanted = requested.filter { warmed[$0.uid] == nil }
+        // A newer hint replaces the older one: lookups that are not in the new list are cancelled. A lookup the same list still names keeps running.
+        let keep = Set(requested.map(\.uid))
+        // A lookup cut short did not warm the song: it may be asked again at once.
+        for (uid, task) in tasks where !keep.contains(uid) { task.cancel(); tasks[uid] = nil; warmed[uid] = nil }
         var begun: [String] = []
         for track in wanted where tasks[track.uid] == nil {
             guard tasks.count < limits.inflight else { break }
@@ -55,9 +55,12 @@ final class MusicPreResolver {
             started += 1
             let warm = self.warm
             let uid = track.uid
+            serial += 1
+            let mine = serial
+            ids[uid] = mine
             tasks[uid] = Task { [weak self] in
                 await warm(track)
-                self?.finished(uid)
+                self?.finished(uid, id: mine)
             }
             begun.append(uid)
         }
@@ -67,9 +70,12 @@ final class MusicPreResolver {
     /// True when the idle limit has passed: the caller should not start lookups.
     var isIdle: Bool { now().timeIntervalSince(lastActivity) > limits.idle }
 
-    func cancelAll() { tasks.values.forEach { $0.cancel() }; tasks = [:] }
+    func cancelAll() { tasks.values.forEach { $0.cancel() }; for uid in tasks.keys { warmed[uid] = nil }; tasks = [:] }
 
-    private func finished(_ uid: String) { tasks[uid] = nil }
+    /// A lookup that was cancelled and replaced must not clear the one that replaced it.
+    private func finished(_ uid: String, id: Int) { if ids[uid] == id { tasks[uid] = nil; ids[uid] = nil } }
+    private var serial = 0
+    private var ids: [String: Int] = [:]
 }
 
 /// Which songs behind the playing one have their streams looked up before their turn comes. The next song is already loaded for the gapless change, so the ones after it are the ones to warm;

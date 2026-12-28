@@ -21,7 +21,7 @@ struct MusicRelationshipWheelView: View {
     var body: some View {
         GeometryReader { geo in
             let side = min(geo.size.width, 420)
-            let r = side * 0.36
+            let (r, nodeWidth) = MusicRelationshipWheel.geometry(side: side, count: nodes.count)
             let c = CGPoint(x: geo.size.width / 2, y: side / 2)
             ZStack {
                 ForEach(Array(nodes.enumerated()), id: \.element.id) { i, n in
@@ -37,7 +37,7 @@ struct MusicRelationshipWheelView: View {
                     .frame(width: side * 0.26, height: side * 0.26).position(c)
                 ForEach(Array(nodes.enumerated()), id: \.element.id) { i, n in
                     let p = MusicRelationshipWheel.point(index: i, of: nodes.count)
-                    node(n).position(x: c.x + p.x * r, y: c.y + p.y * r)
+                    node(n, width: nodeWidth).position(x: c.x + p.x * r, y: c.y + p.y * r)
                 }
             }
         }
@@ -46,13 +46,13 @@ struct MusicRelationshipWheelView: View {
         .accessibilityLabel(Localized.string("How this song is connected"))
     }
 
-    @ViewBuilder private func node(_ n: MusicWheelNode) -> some View {
+    @ViewBuilder private func node(_ n: MusicWheelNode, width: CGFloat) -> some View {
         let label = VStack(spacing: 1) {
             Text(verbatim: caption(n.kind)).font(Typography.eyebrow).foregroundStyle(ColorTokens.textTertiary)
             Text(verbatim: n.film?.displayName ?? n.people.prefix(2).map(\.name).joined(separator: ", ")).font(Typography.captionMedium).lineLimit(2).multilineTextAlignment(.center)
             if n.extra > 0 { Text(verbatim: "+\(n.extra)").font(Typography.caption).foregroundStyle(ColorTokens.textSecondary) }
         }
-        .frame(width: 110).padding(.vertical, 8).padding(.horizontal, 6)
+        .frame(width: width).padding(.vertical, 8).padding(.horizontal, 6)
         .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(ColorTokens.surface))
         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(ColorTokens.lineStrong, lineWidth: 1))
         if let film = n.film {

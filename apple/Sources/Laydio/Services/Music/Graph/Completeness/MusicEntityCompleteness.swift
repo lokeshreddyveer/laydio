@@ -31,6 +31,7 @@ final class MusicEntityCompletenessCoordinator: MusicEntityCompleting {
     /// Announces changed entities to the entity store (its `notifyChanged`).
     let announce: @MainActor (Set<MusicEntityID>) -> Void
     private var tasks: [MusicEntityID: Task<Void, Never>] = [:]
+    private var tokens: [MusicEntityID: UUID] = [:]
     /// How many runs started (tests: one per entity however many views take it).
     private(set) var started = 0
 
@@ -47,6 +48,8 @@ final class MusicEntityCompletenessCoordinator: MusicEntityCompleting {
         started += 1
         tracker.set(.running, for: id)
         let pass = self.pass, tracker = self.tracker, announce = self.announce
+        let token = UUID()
+        tokens[id] = token
         tasks[id] = Task { [weak self] in
             let progress: MusicPersonCompleteness.Progress = { changed, _ in
                 guard !changed.isEmpty, !Task.isCancelled else { return }
@@ -59,8 +62,9 @@ final class MusicEntityCompletenessCoordinator: MusicEntityCompleting {
             default: outcome = await pass.runAlbum(id, progress: progress)
             }
             await MainActor.run {
-                guard let self, self.tasks[id] != nil else { return }
-                self.tasks[id] = nil
+                // Only this run may clear the handle: a newer run for the same page keeps its own.
+                guard let self, self.tokens[id] == token else { return }
+                self.tasks[id] = nil; self.tokens[id] = nil
                 tracker.set(outcome.cancelled ? .idle : .done(complete: outcome.complete), for: id)
             }
         }
@@ -68,6 +72,7 @@ final class MusicEntityCompletenessCoordinator: MusicEntityCompleting {
 
     func end(_ id: MusicEntityID) {
         guard let t = tasks.removeValue(forKey: id) else { return }
+        tokens[id] = nil
         t.cancel()
         tracker.set(.idle, for: id)
     }

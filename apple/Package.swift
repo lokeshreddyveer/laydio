@@ -17,7 +17,7 @@ let package = Package(
     name: "Laydio",
     platforms: [.macOS(.v14)],
     dependencies: [
-        // Updates for the downloadable Mac app (signed feed, see docs/RELEASING.md). Mac only: iPhone and iPad update through TestFlight or the App Store.
+        // Updates for the downloadable Mac app (signed feed). Mac only: iPhone and iPad update through TestFlight or the App Store.
         .package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.10.0"),
     ],
     targets: [

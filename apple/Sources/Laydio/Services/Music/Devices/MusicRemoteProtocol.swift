@@ -4,10 +4,13 @@ import Foundation
 // travel here. Every value that arrives from the network is treated as hostile and is checked before it is used.
 
 enum MusicRemoteLimits {
-    static let version = 1
+    /// 2: pairing and sessions use a password-authenticated key exchange. Version 1 is never spoken again, not even as a fallback.
+    static let version = 2
     static let serviceType = "_laydio._tcp"
     /// One frame, ciphertext included. Anything larger closes the connection.
     static let maxFrame = 64 * 1024
+    /// A connected session is closed after this long; a paired controller simply reconnects.
+    static let maxSessionAge: TimeInterval = 24 * 3600
     static let commandsPerSecond = 20
     static let maxQueueTracks = 100
     static let maxText = 512
@@ -190,13 +193,15 @@ struct MusicRemoteMessage: Codable, Equatable, Sendable {
     }
 }
 
-/// The first two frames of a connection travel unsealed: who is calling, a fresh public key and a fresh nonce. The code or paired key is
-/// mixed into the session keys, never sent.
+/// The first frames of a connection travel unsealed. The controller says who is calling and gives a fresh nonce; the host answers with its own
+/// fresh nonce and its half of the key exchange (`publicKey`); the controller then sends its half in a `MusicRemoteShare`. The code or paired
+/// key is the password of that exchange and is never sent.
 struct MusicRemoteHello: Codable, Equatable, Sendable {
     var v: Int = MusicRemoteLimits.version
     var mode: MusicRemoteHandshake.Mode
     var deviceID: String
     var name: String
+    /// Empty in the controller's first frame; the host's share (32 bytes) in its answer.
     var publicKey: Data
     var nonce: Data
     /// Set on a refusal; the other fields are then unused.
@@ -204,17 +209,41 @@ struct MusicRemoteHello: Codable, Equatable, Sendable {
 
     static func decode(_ data: Data) throws -> MusicRemoteHello {
         guard data.count <= MusicRemoteLimits.maxFrame else { throw MusicRemoteError.frameTooLarge }
+        // The version is read before anything else: another version is never answered in its own terms.
+        let probe = try? JSONDecoder().decode(MusicRemoteVersionProbe.self, from: data)
+        if let probe, probe.v != MusicRemoteLimits.version { throw MusicRemoteError.unsupportedVersion }
         let h: MusicRemoteHello
         do { h = try JSONDecoder().decode(MusicRemoteHello.self, from: data) } catch { throw MusicRemoteError.malformed("hello") }
-        guard h.v == MusicRemoteLimits.version else { throw MusicRemoteError.unsupportedVersion }
         if h.error != nil { return h }
         guard !h.deviceID.isEmpty, h.deviceID.count <= MusicRemoteLimits.maxName, h.name.count <= MusicRemoteLimits.maxName,
-              h.publicKey.count == 32, h.nonce.count == 16 else { throw MusicRemoteError.malformed("hello fields") }
+              h.publicKey.isEmpty || h.publicKey.count == 32, h.nonce.count == 16 else { throw MusicRemoteError.malformed("hello fields") }
         return h
     }
 
     static func refusal(_ e: MusicRemoteError, mode: MusicRemoteHandshake.Mode) -> MusicRemoteHello {
         MusicRemoteHello(mode: mode, deviceID: "-", name: "", publicKey: Data(), nonce: Data(), error: e.message)
+    }
+
+    /// What a device of the earlier version can still read: a refusal that tells the person to update. It is the only thing sent to it.
+    static func refusalForVersionOne() -> Data {
+        let text = MusicRemoteError.unsupportedVersion.message.replacingOccurrences(of: "\"", with: "'")
+        return Data("{\"v\":1,\"mode\":\"session\",\"deviceID\":\"-\",\"name\":\"\",\"publicKey\":\"\",\"nonce\":\"\",\"error\":\"\(text)\"}".utf8)
+    }
+}
+
+private struct MusicRemoteVersionProbe: Decodable { var v: Int }
+
+/// The controller's half of the key exchange.
+struct MusicRemoteShare: Codable, Equatable, Sendable {
+    var v: Int = MusicRemoteLimits.version
+    var publicKey: Data
+
+    static func decode(_ data: Data) throws -> MusicRemoteShare {
+        guard data.count <= 1024 else { throw MusicRemoteError.frameTooLarge }
+        let s: MusicRemoteShare
+        do { s = try JSONDecoder().decode(MusicRemoteShare.self, from: data) } catch { throw MusicRemoteError.malformed("share") }
+        guard s.v == MusicRemoteLimits.version, s.publicKey.count == 32 else { throw MusicRemoteError.malformed("share fields") }
+        return s
     }
 }
 
@@ -289,6 +318,21 @@ struct MusicRemoteRateLimiter: Sendable {
 
     mutating func allow(at now: TimeInterval) -> Bool {
         stamps.removeAll { now - $0 >= 1 }
+        guard stamps.count < limit else { return false }
+        stamps.append(now)
+        return true
+    }
+}
+
+/// At most `limit` events in any `window` seconds.
+struct MusicWindowLimiter: Sendable {
+    let limit: Int
+    let window: TimeInterval
+    private var stamps: [TimeInterval] = []
+    init(limit: Int, window: TimeInterval) { self.limit = limit; self.window = window }
+
+    mutating func allow(at now: TimeInterval) -> Bool {
+        stamps.removeAll { now - $0 >= window }
         guard stamps.count < limit else { return false }
         stamps.append(now)
         return true

@@ -159,7 +159,7 @@ struct MusicArtistListeningView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: MusicSpace.md) {
             MusicSectionTitle(title: Localized.string("Your listening"))
-            Text(Localized.string("Only you see this. It comes from what you played on this Mac and changes nothing about the artist's songs or credits.")).font(Typography.caption).foregroundStyle(ColorTokens.textTertiary)
+            Text(Localized.string(MusicPlatform.isMobile ? "Only you see this. It comes from what you played on this device and changes nothing about the artist's songs or credits." : "Only you see this. It comes from what you played on this Mac and changes nothing about the artist's songs or credits.")).font(Typography.caption).foregroundStyle(ColorTokens.textTertiary)
             MusicChipFlow(spacing: MusicSpace.lg) {
                 tile(Localized.plural(stats.plays, one: "%@ play", other: "%@ plays"), Localized.string("Plays"))
                 tile(MusicArtistWording.duration(ms: stats.listenedMs), Localized.string("Listening time"))
@@ -212,6 +212,8 @@ struct MusicArtistListeningView: View {
 
 /// The About pill: the biography, the names, life dates, roles and languages, what the catalog holds, and awards when Wikidata lists any. Nothing is invented.
 struct MusicArtistAboutView: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.horizontalSizeClass) private var sizeClass
     let model: MusicPersonGraphModel
     let header: MusicPersonHeaderData
     let catalog: MusicArtistCatalog?
@@ -289,17 +291,25 @@ struct MusicArtistAboutView: View {
         return out
     }
 
+    /// A label and its value side by side; stacked on a phone or at an accessibility text size, where a fixed label column would squeeze the value.
     private func fact(_ label: String, _ value: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: MusicSpace.sm) {
-            Text(verbatim: label).font(Typography.captionMedium).foregroundStyle(ColorTokens.textSecondary).frame(width: 150, alignment: .leading)
-            Text(verbatim: value).font(Typography.body).foregroundStyle(ColorTokens.textPrimary).frame(maxWidth: .infinity, alignment: .leading)
+        factLine(label) { Text(verbatim: value).font(Typography.body).foregroundStyle(ColorTokens.textPrimary).frame(maxWidth: .infinity, alignment: .leading) }
+    }
+
+    private var stacksFacts: Bool { typeSize.isAccessibilitySize || sizeClass == .compact }
+
+    @ViewBuilder private func factLine<V: View>(_ label: String, @ViewBuilder value: () -> V) -> some View {
+        let title = Text(verbatim: label).font(Typography.captionMedium).foregroundStyle(ColorTokens.textSecondary)
+        if stacksFacts {
+            VStack(alignment: .leading, spacing: 2) { title; value() }
+        } else {
+            HStack(alignment: .firstTextBaseline, spacing: MusicSpace.sm) { title.frame(width: 150, alignment: .leading); value() }
         }
     }
 
     /// The person's own website, as a link.
     private func website(_ site: String, _ url: URL) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: MusicSpace.sm) {
-            Text(verbatim: Localized.string("Official website")).font(Typography.captionMedium).foregroundStyle(ColorTokens.textSecondary).frame(width: 150, alignment: .leading)
+        factLine(Localized.string("Official website")) {
             Link(destination: url) { Text(verbatim: MusicPersonFactsRules.displayHost(site)).font(Typography.body) }
                 .accessibilityLabel(Localized.string("Open the official website of %1$@", header.names.display)).atlas("control.music.artistWebsite")
                 .frame(maxWidth: .infinity, alignment: .leading)

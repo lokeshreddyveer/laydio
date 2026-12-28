@@ -30,7 +30,7 @@ import CryptoKit
     // MARK: messages
 
     @Test func malformedMessagesThrowInsteadOfCrashing() {
-        for bad in ["", "{", "[]", "{\"v\":1}", "{\"v\":1,\"kind\":\"nope\"}", "{\"v\":2,\"kind\":\"auth\"}", "{\"v\":1,\"kind\":\"command\"}", "{\"v\":1,\"kind\":\"state\"}"] {
+        for bad in ["", "{", "[]", "{\"v\":2}", "{\"v\":2,\"kind\":\"nope\"}", "{\"v\":1,\"kind\":\"auth\"}", "{\"v\":2,\"kind\":\"command\"}", "{\"v\":2,\"kind\":\"state\"}"] {
             #expect(throws: MusicRemoteError.self) { try MusicRemoteMessage.decode(Data(bad.utf8)) }
         }
         #expect(throws: MusicRemoteError.self) { try MusicRemoteMessage.decode(Data(repeating: 65, count: MusicRemoteLimits.maxFrame + 1)) }
@@ -77,11 +77,11 @@ import CryptoKit
     // MARK: crypto
 
     private func pair(code controller: String, host: String) throws -> (MusicRemoteHandshake.Keys, MusicRemoteHandshake.Keys) {
-        let c = MusicRemoteHandshake.newKeyPair(), h = MusicRemoteHandshake.newKeyPair()
         let cn = MusicRemoteHandshake.randomNonce(), hn = MusicRemoteHandshake.randomNonce()
-        let cp = c.publicKey.rawRepresentation, hp = h.publicKey.rawRepresentation
-        let ck = try MusicRemoteHandshake.derive(privateKey: c, peerPublic: hp, mode: .pair, secret: Data(controller.utf8), controllerNonce: cn, hostNonce: hn, controllerPublic: cp, hostPublic: hp)
-        let hk = try MusicRemoteHandshake.derive(privateKey: h, peerPublic: cp, mode: .pair, secret: Data(host.utf8), controllerNonce: cn, hostNonce: hn, controllerPublic: cp, hostPublic: hp)
+        let c = try MusicRemoteHandshake.exchange(mode: .pair, secret: Data(controller.utf8), controllerID: "c", hostID: "h", controllerNonce: cn, hostNonce: hn)
+        let h = try MusicRemoteHandshake.exchange(mode: .pair, secret: Data(host.utf8), controllerID: "c", hostID: "h", controllerNonce: cn, hostNonce: hn)
+        let ck = try MusicRemoteHandshake.keys(c, peerShare: h.share, mode: .pair, controller: true)
+        let hk = try MusicRemoteHandshake.keys(h, peerShare: c.share, mode: .pair, controller: false)
         return (ck, hk)
     }
 
@@ -112,11 +112,10 @@ import CryptoKit
         #expect(throws: MusicRemoteError.authenticationFailed) { try b.open(Data([1, 2, 3])) }
     }
 
-    @Test func badPeerKeyIsRejected() {
-        #expect(throws: MusicRemoteError.authenticationFailed) {
-            try MusicRemoteHandshake.derive(privateKey: MusicRemoteHandshake.newKeyPair(), peerPublic: Data(count: 5), mode: .session, secret: Data(),
-                                            controllerNonce: Data(), hostNonce: Data(), controllerPublic: Data(), hostPublic: Data())
-        }
+    @Test func badPeerShareIsRejected() throws {
+        let e = try MusicRemoteHandshake.exchange(mode: .session, secret: Data(count: 32), controllerID: "c", hostID: "h", controllerNonce: Data(count: 16), hostNonce: Data(count: 16))
+        #expect(throws: MusicRemoteError.authenticationFailed) { try MusicRemoteHandshake.keys(e, peerShare: Data(count: 5), mode: .session, controller: true) }
+        #expect(throws: MusicRemoteError.authenticationFailed) { try MusicRemoteHandshake.keys(e, peerShare: Data(count: 32), mode: .session, controller: true) }
     }
 
     // MARK: pairing code

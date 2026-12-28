@@ -224,7 +224,7 @@ actor MusicRequestGovernor {
                 let outcome = classify(error)
                 switch outcome {
                 case .success, .neutral, .fatal: release(host, failure: false)
-                case .cancelled: release(host, failure: false); throw error
+                case .cancelled: releaseCancelled(host); throw error
                 case .retryable: release(host, failure: true)
                 }
                 guard case .retryable(let after) = outcome, attempt < lane.maxRetries else { throw error }
@@ -241,7 +241,11 @@ actor MusicRequestGovernor {
         let lane = lane(host)
         var isProbe = false
         while true {
-            try Task.checkCancellation()
+            do { try Task.checkCancellation() } catch {
+                // A probe that is cancelled while it waits for a slot never ran: the next caller probes instead.
+                if isProbe { hosts[host]?.probing = false }
+                throw error
+            }
             var st = hosts[host, default: HostState()]
             let t = clock.now()
             if let until = st.openUntil, !isProbe {
@@ -277,6 +281,12 @@ actor MusicRequestGovernor {
         let byID = Dictionary(waiters.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         waiters.removeAll()
         for item in order { byID[item.id]?.continuation.resume() }
+    }
+
+    /// A request the caller cancelled says nothing about the host: no success is counted and the breaker is not closed. A probe that was cancelled lets the next caller probe.
+    private func releaseCancelled(_ host: String) {
+        hosts[host]?.probing = false
+        releaseSlot(host)
     }
 
     private func release(_ host: String, failure: Bool) {
@@ -361,7 +371,9 @@ struct MusicGovernedTransport: MusicMetadataTransport {
 
     private func governedGet(_ url: URL, query: [String: String], headers: [String: String]) async throws -> Data {
         let host = MusicRequestGovernor.laneKey(for: url.host ?? "")
+        // Two askers with different Accept or auth headers get different answers, so the headers are part of the request's identity.
         let key = url.absoluteString + "?" + query.sorted { $0.key < $1.key }.map { $0.key + "=" + $0.value }.joined(separator: "&")
+            + (headers.isEmpty ? "" : "|" + headers.sorted { $0.key < $1.key }.map { $0.key + ":" + $0.value }.joined(separator: ";"))
         let http = self.http, memory = self.memory
         let r = try await governor.perform(host: host, key: key, background: background, priority: priority,
                                            stale: { memory.data(for: key) },

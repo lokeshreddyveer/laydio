@@ -35,6 +35,7 @@ private struct SlowProvider: MusicMetadataProvider {
     }
     func searchArtists(_ query: String, page: MusicPagination?) async throws -> MusicPage<MusicArtist> { MusicPage(items: artistHits) }
     func artistTopTracks(id: String) async throws -> [MusicTrack] {
+        lookups.note("top:" + id)
         if topTracksDelay > 0 { try await Task.sleep(nanoseconds: UInt64(topTracksDelay * 1_000_000_000)) }
         return topTracksByArtist[id] ?? topTracks
     }
@@ -50,7 +51,7 @@ private struct SlowProvider: MusicMetadataProvider {
         root = FileManager.default.temporaryDirectory.appendingPathComponent("artist-play-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         suite = "artistplay.\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
+        let defaults = try #require(TestDefaults.make(suite))
         hub = MusicHub(directory: root, defaults: defaults)
         for p in hub.registry.all { hub.registry.setEnabled(false, id: p.id, reason: .setup) }
         hub.registry.register(provider)
@@ -60,7 +61,7 @@ private struct SlowProvider: MusicMetadataProvider {
         hub.player.stopAndClear()
     }
 
-    func cleanup() { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite); try? FileManager.default.removeItem(at: root) }
+    func cleanup() { TestDefaults.make(suite)?.removePersistentDomain(forName: suite); try? FileManager.default.removeItem(at: root) }
 
     /// A recording in the graph whose provider id is `SlowProvider:<tid>`.
     func recording(_ tid: String) async throws -> MusicEntityID {
@@ -103,6 +104,20 @@ private struct SlowProvider: MusicMetadataProvider {
         var d: [String: Double] = [:]
         for i in 0..<n { d["t\(i)"] = i == 0 ? head : tail }
         return d
+    }
+
+    @Test func comingBackToThePageDoesNotLookTheArtistUpAgain() async throws {
+        var p = SlowProvider(); p.topTracks = [MusicTrack(id: "x1", providerID: SlowProvider.id, title: "One", durationMs: 1000, artists: [])]
+        let rig = try Rig(p); defer { rig.cleanup() }
+        let artist = try await rig.person(withProviderArtist: "a1")
+        let pb = rig.playback(for: artist)
+        pb.prefetchFallback()
+        #expect(await rig.waitUntil { !pb.fallback.isEmpty })
+        pb.cancel()
+        pb.prefetchFallback()
+        pb.prefetchFallback(retry: true)
+        try await Task.sleep(nanoseconds: 100_000_000)
+        #expect(p.lookups.all.filter { $0.hasPrefix("top:") }.count == 1)
     }
 
     @Test func playStartsFromTheFirstRecordingWithoutWaitingForTheSlowOnes() async throws {

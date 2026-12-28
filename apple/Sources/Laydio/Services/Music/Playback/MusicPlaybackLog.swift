@@ -95,6 +95,8 @@ final class MusicPlaybackLog {
     /// Newest first, at most `failureCapacity`.
     private(set) var failures: [MusicFailureRecord] = []
     @ObservationIgnored private let storeURL: URL?
+    /// One queue for every write and for clearing, so the newest list is the one left on disk and a clear is never undone by a write still waiting.
+    @ObservationIgnored private let writer = DispatchQueue(label: "laydio.playback-log", qos: .utility)
 
     init(persistAt url: URL? = nil) {
         storeURL = url
@@ -125,13 +127,13 @@ final class MusicPlaybackLog {
     func clear() {
         entries = []
         failures = []
-        if let storeURL { try? FileManager.default.removeItem(at: storeURL) }
+        if let storeURL { writer.sync { try? FileManager.default.removeItem(at: storeURL) } }
     }
 
     private func persist() {
         guard let storeURL else { return }
         let snapshot = failures
-        DispatchQueue.global(qos: .utility).async {
+        writer.async {
             guard let data = try? JSONEncoder().encode(snapshot) else { return }
             try? FileManager.default.createDirectory(at: storeURL.deletingLastPathComponent(), withIntermediateDirectories: true)
             try? data.write(to: storeURL, options: .atomic)

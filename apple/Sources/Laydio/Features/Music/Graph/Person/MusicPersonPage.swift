@@ -8,6 +8,7 @@ struct MusicPersonPage: View {
     let role: MusicRole?
     let hub: MusicHub
     @State private var model: MusicPersonGraphModel
+    @State private var catalogCache = MusicArtistCatalogCache()
     @State private var playback: MusicPersonPlayback
     @State private var showNetwork = false
     @State private var state: MusicArtistPageState
@@ -61,15 +62,7 @@ struct MusicPersonPage: View {
         .onChange(of: model.activeView) { _, v in playback.allowsProviderFallback = !(v == .actor || v == .director) }
         // Only the person's own pick of another role starts the pills again; a hint settling into the chosen role (or Back restoring the page) keeps what was remembered.
         .onChange(of: model.userSelections) { _, _ in state.reset() }
-        .onChange(of: state.snapshot) { _, snap in
-            let saved = snap.encoded()
-            MusicPageMemoryCenter.shared.update(memoryKey) { m in
-                m.selectedTab = saved.tab
-                m.filters[MusicArtistPageSnapshot.songsKey] = saved.filters[MusicArtistPageSnapshot.songsKey]
-                m.filters[MusicArtistPageSnapshot.listsKey] = saved.filters[MusicArtistPageSnapshot.listsKey]
-                m.filters[MusicArtistPageSnapshot.filmsKey] = saved.filters[MusicArtistPageSnapshot.filmsKey]
-            }
-        }
+        .background(MusicPersonMemoryWriter(state: state, memoryKey: memoryKey))
         .task(id: listeningKey) { await refreshListening() }
         .atlasScreen("screen.music.person")
     }
@@ -86,7 +79,7 @@ struct MusicPersonPage: View {
 
     // MARK: artist pills
 
-    private var catalog: MusicArtistCatalog? { model.viewData.map(MusicArtistCatalog.build) }
+    private var catalog: MusicArtistCatalog? { catalogCache.catalog(for: model.viewData) }
 
     private var listeningKey: String {
         "\(hub.library.historyRevision)|\(hub.library.likedRevision)|\(model.activeView?.rawValue ?? "")|\(playback.providerArtist?.id ?? "")|\(model.viewData?.sections.reduce(0) { $0 + $1.entries.count } ?? 0)|\(model.header?.names.display ?? "")"
@@ -188,5 +181,27 @@ struct MusicPersonPage: View {
             if MusicCompletenessTracker.shared.isRunning(model.entity?.id ?? entity) { MusicShelfSkeleton(count: 5) }
             else { MusicEmptyState(symbol: "music.note.list", title: MusicPersonWording.sparseTitle, message: MusicPersonWording.sparseMessage) }
         }
+    }
+}
+
+
+/// Writes the page's pills and filters to the page memory. It sits in its own view so that typing in the song search (which changes the snapshot)
+/// redraws this empty view and not the whole person page.
+private struct MusicPersonMemoryWriter: View {
+    let state: MusicArtistPageState
+    let memoryKey: String
+
+    var body: some View {
+        Color.clear.frame(width: 0, height: 0)
+            .onChange(of: state.snapshot) { _, snap in
+                let saved = snap.encoded()
+                MusicPageMemoryCenter.shared.update(memoryKey) { m in
+                    m.selectedTab = saved.tab
+                    m.filters[MusicArtistPageSnapshot.songsKey] = saved.filters[MusicArtistPageSnapshot.songsKey]
+                    m.filters[MusicArtistPageSnapshot.listsKey] = saved.filters[MusicArtistPageSnapshot.listsKey]
+                    m.filters[MusicArtistPageSnapshot.filmsKey] = saved.filters[MusicArtistPageSnapshot.filmsKey]
+                }
+            }
+            .accessibilityHidden(true)
     }
 }

@@ -75,7 +75,7 @@ struct FetchBoom: Error {}
         clock.advance(2 * 86_400)                                     // past `fresh` (6 h), inside `ttl` (7 d)
         let r = try await f.value("k", policy: MusicFetch.Kind.albumPage) { _ = n.bump(); return FetchTestAlbum(title: "new", tracks: []) }
         #expect(r.value.title == "old" && r.source == .saved)         // answered at once from the old copy
-        try await Task.sleep(for: .milliseconds(300))                 // the quiet refresh lands
+        await waitFor { n.value == 2 }                                // the quiet refresh lands
         let again = try await f.value("k", policy: MusicFetch.Kind.albumPage) { _ = n.bump(); return FetchTestAlbum(title: "newer", tracks: []) }
         #expect(again.value.title == "new" && n.value == 2)
     }
@@ -117,5 +117,47 @@ struct FetchBoom: Error {}
         _ = try await f.value("k", policy: MusicFetch.Kind.albumPage, keep: { !$0.tracks.isEmpty }) { _ = n.bump(); return FetchTestAlbum(title: "empty", tracks: []) }
         let again = try await f.value("k", policy: MusicFetch.Kind.albumPage, keep: { !$0.tracks.isEmpty }) { _ = n.bump(); return FetchTestAlbum(title: "full", tracks: ["x"]) }
         #expect(again.value.title == "full" && n.value == 2)   // the empty one was not remembered
+    }
+}
+
+private final class FetchGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var cont: CheckedContinuation<Void, Never>?
+    private var opened = false
+    func wait() async {
+        await withCheckedContinuation { c in
+            lock.lock()
+            if opened { lock.unlock(); c.resume() } else { cont = c; lock.unlock() }
+        }
+    }
+    func open() { lock.lock(); opened = true; let c = cont; cont = nil; lock.unlock(); c?.resume() }
+}
+
+struct FetchWipeRaceTests {
+    @Test func anAnswerThatLandsAfterAWipeIsNotSaved() async throws {
+        let path = FileManager.default.temporaryDirectory.appendingPathComponent("fetch-wipe-" + UUID().uuidString + ".sqlite")
+        defer { try? FileManager.default.removeItem(at: path) }
+        let store = MusicDataStore(path: path)
+        let f = MusicFetch(store: store)
+        let gate = FetchGate()
+        let ask = Task { try? await f.value("k", policy: MusicFetch.Kind.albumPage) { await gate.wait(); return FetchTestAlbum(title: "late", tracks: []) } }
+        try await Task.sleep(for: .milliseconds(100))   // the request is in flight
+        await f.wipe()
+        gate.open()
+        _ = await ask.value
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(await store.get("k") == nil)
+    }
+}
+
+struct DataStoreRecoveryTests {
+    @Test func aDamagedFileIsReplacedAndTheCacheWorksAgain() async {
+        let path = FileManager.default.temporaryDirectory.appendingPathComponent("damaged-" + UUID().uuidString + ".sqlite")
+        defer { for s in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: path.path + s) } }
+        try? Data(repeating: 0x41, count: 4096).write(to: path)
+        let store = MusicDataStore(path: path)
+        await store.put("k", data: Data("v".utf8))
+        let row = await store.get("k")
+        #expect(row?.data == Data("v".utf8))
     }
 }

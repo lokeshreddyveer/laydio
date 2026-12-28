@@ -86,6 +86,9 @@ struct MusicMiniPlayerView: View {
     var onBackToApp: () -> Void = {}
     @State private var tab = Tab.queue
     @State private var hovering = false
+    /// The two controls that only show while the pointer is over the player also show while the keyboard or VoiceOver is on them.
+    private enum Revealed { case back, mute }
+    @FocusState private var focusedControl: Revealed?
     @State private var volumeOpen = false
     @Environment(\.laydioAccent) private var accent
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
@@ -129,7 +132,7 @@ struct MusicMiniPlayerView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(alignment: .top, spacing: 8) {
                         Button { onBackToApp() } label: { miniGlyph("arrow.up.left.and.arrow.down.right") }
-                            .buttonStyle(.plain).opacity(hovering ? 1 : 0).accessibilityLabel("Back to the app").atlas("control.music.miniPlayerBackToTheApp")
+                            .buttonStyle(.plain).focused($focusedControl, equals: .back).opacity(hovering || focusedControl == .back ? 1 : 0).accessibilityLabel("Back to the app").atlas("control.music.miniPlayerBackToTheApp")
                         Spacer()
                         topCluster(t)
                     }
@@ -180,12 +183,12 @@ struct MusicMiniPlayerView: View {
         HStack(spacing: MusicSpace.xxs) {
             // The volume slider grows to the left of the speaker on hover or while it is open. The wrapper has no gap so it does not collapse mid-move.
             HStack(spacing: 0) {
-                if hovering || volumeOpen {
-                    PodcastScrubber(fraction: Double(player.volume), onChange: { player.volume = Float($0) }, live: true).frame(width: 80, height: 14)
-                        .accessibilityLabel("Volume")
-                }
+                // Always in the tree, so VoiceOver and the keyboard can reach the volume; it is only drawn while the pointer or focus is here.
+                let sliderShown = hovering || volumeOpen || focusedControl == .mute
+                PodcastScrubber(fraction: Double(player.volume), onChange: { player.volume = Float($0) }, live: true).frame(width: sliderShown ? 80 : 0, height: 14)
+                    .opacity(sliderShown ? 1 : 0).accessibilityLabel("Volume")
                 Button { player.toggleMute() } label: { miniGlyph(player.volume == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill") }
-                    .buttonStyle(.plain).accessibilityLabel(player.volume == 0 ? "Unmute" : "Mute").atlas("control.music.miniPlayerMusicminiplayerviewtopclusterButton")
+                    .buttonStyle(.plain).focused($focusedControl, equals: .mute).accessibilityLabel(player.volume == 0 ? "Unmute" : "Mute").atlas("control.music.miniPlayerMusicminiplayerviewtopclusterButton")
             }
             .onHover { volumeOpen = $0 }
             Button { onToggleSize() } label: { miniGlyph("arrow.down.right.and.arrow.up.left") }
@@ -323,7 +326,7 @@ private struct MiniSeek: View {
         let known = player.listeningDuration
         let dur = known > 0 ? known : 1
         // With no known length a click would restart the song at zero.
-        PodcastScrubber(fraction: MusicTime.fraction(position: player.listeningPosition, duration: dur), onChange: { if known > 0 { player.seekListening(to: $0 * dur) } })
+        PodcastScrubber(fraction: MusicTime.fraction(position: player.listeningPosition, duration: dur), onChange: { if known > 0 { player.seekListening(to: $0 * dur) } }, valueText: Localized.string("%1$@ of %2$@", MusicTime.clock(player.listeningPosition), MusicTime.clock(dur)), step: known > 0 ? 10 / dur : 0.05)
             .frame(height: MusicTokens.hitTarget).accessibilityLabel(MusicA11yLabels.seek)
     }
 }
@@ -366,7 +369,7 @@ final class MusicMiniPlayerController {
             origin = MusicMiniLayout.defaultOrigin(size: size, workArea: screen?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1440, height: 900))
         }
         let panel = MiniPanel(contentRect: CGRect(origin: origin, size: size), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        panel.title = "Laydio Mini Player"
+        panel.title = Localized.string("Laydio Mini Player")
         panel.isFloatingPanel = true
         panel.level = .floating
         panel.isOpaque = false

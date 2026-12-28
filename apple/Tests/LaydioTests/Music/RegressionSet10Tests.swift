@@ -16,7 +16,7 @@ import Testing
     func disarmStopAfterCurrentSong() { armed = false }
 }
 
-@MainActor @Suite("Round 10 fixes") struct Round10FixesTests {
+@MainActor @Suite("Regression set 10") struct RegressionSet10Tests {
     private func film(_ title: String, _ year: Int?) -> MusicSoundtrackFilm {
         MusicSoundtrackFilm(id: .provisional(kind: .film, providerUID: "t:\(title)"), title: title, year: year)
     }

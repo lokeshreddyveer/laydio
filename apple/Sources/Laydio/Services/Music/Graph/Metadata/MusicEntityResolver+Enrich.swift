@@ -263,7 +263,7 @@ extension MusicEntityResolver {
         result.linkedFilm = best.0
         // Two different films both in the merge band: an ambiguity (remake, dub, same title), kept as conflicted, never merged.
         let strong = scored.filter { $0.1.decision == .merge && $0.0 != best.0 }
-        if best.1.decision == .merge, !strong.isEmpty { result.stale = result.stale || false; ambiguous = [best] + strong }
+        if best.1.decision == .merge, !strong.isEmpty { ambiguous = [best] + strong }
         return best
     }
 
@@ -305,11 +305,11 @@ extension MusicEntityResolver {
         var asked = false
         // Wikidata item: known, or found by IMDb or TMDB id (bounded SPARQL), or by title.
         if id(.wikidata) == nil, let im = id(.imdbTitle) {
-            if case .batch(let b) = await fetch(.wikidata, MusicSourceRequest(.wikidata, MusicFacet.reverseLookup, ["property": "P345", "value": im, "kind": "film"]), cacheEntity: film, cacheFacet: "reverse:imdb", background: true, result: &result),
-               let q = b.drafts.first?.entity.externalIDs.first(where: { $0.scheme == .wikidata }) { _ = try? await store.upsert(MusicEntityDraft(kind: .film, name: snap.name, externalIDs: [ids.first(where: \.isStrong) ?? q, q])); ids.append(q) }
+            if case .batch(let b) = await fetch(.wikidata, MusicSourceRequest(.wikidata, MusicFacet.reverseLookup, ["property": "P345", "value": im, "kind": film.kind.slug]), cacheEntity: film, cacheFacet: "reverse:imdb", background: true, result: &result),
+               let q = b.drafts.first?.entity.externalIDs.first(where: { $0.scheme == .wikidata }) { _ = try? await store.upsert(MusicEntityDraft(kind: film.kind, name: snap.name, externalIDs: [ids.first(where: \.isStrong) ?? q, q])); ids.append(q) }
         }
         if let q = id(.wikidata) {
-            let f = await fetch(.wikidata, MusicSourceRequest(.wikidata, MusicFacet.filmCredits, ["qid": q, "kind": "film"]), cacheEntity: film, cacheFacet: MusicFacet.filmCredits, result: &result)
+            let f = await fetch(.wikidata, MusicSourceRequest(.wikidata, MusicFacet.filmCredits, ["qid": q, "kind": film.kind.slug]), cacheEntity: film, cacheFacet: MusicFacet.filmCredits, result: &result)
             switch f { case .batch, .cached: asked = true; default: break }
             _ = await take(f, result: &result)
             ids = (try? await store.externalIDs(of: film)) ?? ids
@@ -321,7 +321,7 @@ extension MusicEntityResolver {
             var links: [String: String] = [:]
             for part in (s.attrs["sitelinks"] ?? "").split(separator: "|") { if let i = part.firstIndex(of: ":") { links[String(part[..<i])] = String(part[part.index(after: i)...]) } }
             for a in WikipediaSource.articles(sitelinks: links, language: s.lang).prefix(2) {
-                let f = await fetch(.wikipedia, MusicSourceRequest(.wikipedia, MusicFacet.filmCredits, ["lang": a.lang, "article": a.title] .merging(id(.wikidata).map { ["qid": $0] } ?? [:]) { $1 }),
+                let f = await fetch(.wikipedia, MusicSourceRequest(.wikipedia, MusicFacet.filmCredits, ["lang": a.lang, "article": a.title, "kind": film.kind.slug] .merging(id(.wikidata).map { ["qid": $0] } ?? [:]) { $1 }),
                                     cacheEntity: film, cacheFacet: "filmCredits:" + a.lang + "wiki", result: &result)
                 _ = await take(f, result: &result)
             }
@@ -362,7 +362,7 @@ extension MusicEntityResolver {
             _ = await take(f, result: &result)
         }
         if roles.isEmpty || roles.contains(where: \.isMusical), let mb = id(.mbid) {
-            let f = await fetch(.musicbrainz, MusicSourceRequest(.musicbrainz, "artistDiscography", ["mbid": mb]), cacheEntity: person, cacheFacet: "artistDiscography", result: &result)
+            let f = await fetch(.musicbrainz, MusicSourceRequest(.musicbrainz, "artistDiscography", ["mbid": mb, "kind": kind.slug]), cacheEntity: person, cacheFacet: "artistDiscography", result: &result)
             _ = await take(f, result: &result)
         }
         result.fromCache = result.fetched.isEmpty && result.failed.isEmpty

@@ -4,6 +4,7 @@ import Testing
 
 // Regression tests for Listen Now, Explore and Recently Added (round eight).
 
+extension ExploreMemoryGroup {
 @MainActor
 @Suite("Discovery round eight") struct DiscoveryRoundEightTests {
     // MARK: Listen Now
@@ -77,7 +78,7 @@ import Testing
 
     @Test func whatAVisitShowsIsWrittenForTheNextVisitAndNeverRegroupsThisOne() throws {
         let suite = "first-seen-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
+        let defaults = try #require(TestDefaults.make(suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let track = MusicTrack(id: "1", providerID: "p", title: "Song", durationMs: 1000, artists: [])
         let item = MusicBrowseItem.track(track)
@@ -106,4 +107,5 @@ import Testing
         #expect(out.map(\.uid) == ["youtube:yt-1"])
         #expect(MusicTasteOptions.artists(chosen: [], followed: [], top: top, usable: { _ in false }).isEmpty, "a source switched off offers nothing")
     }
+}
 }

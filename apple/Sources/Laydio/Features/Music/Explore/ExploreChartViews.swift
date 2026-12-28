@@ -11,7 +11,7 @@ struct ExploreChartBlock: View {
     /// A chart opened in full gets its own compact header (cover, name, source, size, Play all and Shuffle) instead of a title line.
     var fullHeader: (title: String, source: String)?
     @Binding var showAll: Set<String>
-    @AppStorage(ExploreChartLayout.key) private var layoutChoice = ExploreChartLayout.grid.rawValue
+    @AppStorage(ExploreChartLayout.key, store: .app) private var layoutChoice = ExploreChartLayout.grid.rawValue
 
     private var songs: [MusicTrack] { list.rows.compactMap { if case .track(let t) = $0.item { t } else { nil } } }
 

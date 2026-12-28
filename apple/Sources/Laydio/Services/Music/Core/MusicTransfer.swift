@@ -49,7 +49,7 @@ enum MusicTransfer {
     /// The redirect step for a delegate-based session: drops logins on another origin and refuses a private target.
     static func redirect(_ new: URLRequest, after task: URLSessionTask) -> URLRequest? {
         if let u = new.url, !isAllowed(u) { return nil }
-        return RedirectPolicy.sanitized(new, after: task.originalRequest ?? new)
+        return RedirectPolicy.next(new, after: task.originalRequest ?? new)
     }
 
     private static func map(_ error: Error) -> Error {

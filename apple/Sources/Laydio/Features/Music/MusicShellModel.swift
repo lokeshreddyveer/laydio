@@ -384,8 +384,8 @@ struct MusicShellPlayerBarSlot: View {
         // The full-window player is an overlay above this slot: the bar underneath must not stay clickable or readable by VoiceOver.
         .allowsHitTesting(!hub.expandedPlayer)
         .accessibilityHidden(hub.expandedPlayer)
-        .onChange(of: mode, initial: true) { _, m in
-            MusicChromeState.shared.barInset = Self.inset(m, restorePill: MusicBarVisibility.showsRestoreAffordances(hasTrack: hub.player.current != nil, hidden: visibility.hidden))
+        .onChange(of: Self.inset(mode, restorePill: MusicBarVisibility.showsRestoreAffordances(hasTrack: hub.player.current != nil, hidden: visibility.hidden)), initial: true) { _, inset in
+            MusicChromeState.shared.barInset = inset
         }
     }
 

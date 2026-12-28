@@ -419,3 +419,52 @@ func apiPage(_ from: Int, _ n: Int, total: Int) -> String {
         #expect(throws: ImportError.spotifyChanged) { try SpotifyPlaylistAPI.parsePage(Data(#"{"nothing":1}"#.utf8)) }
     }
 }
+
+private final class RefreshGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var cont: CheckedContinuation<Void, Never>?
+    private var opened = false
+    func wait() async {
+        await withCheckedContinuation { c in
+            lock.lock(); if opened { lock.unlock(); c.resume() } else { cont = c; lock.unlock() }
+        }
+    }
+    func open() { lock.lock(); opened = true; let c = cont; cont = nil; lock.unlock(); c?.resume() }
+}
+
+private struct HeldRefreshTransport: MusicHTTPTransport {
+    let gate: RefreshGate
+    func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        await gate.wait()
+        let resp = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+        return (Data(#"{"access_token":"late-token","refresh_token":"late-refresh","expires_in":3600}"#.utf8), resp)
+    }
+}
+
+@Suite("Spotify: signing out while a refresh is in flight") struct SpotifySignOutDuringRefreshTests {
+    @Test func theLateTokenIsNotWrittenBack() async throws {
+        let gate = RefreshGate()
+        let store = MemorySpotifySecretStore(["spotify.clientID": "id", "spotify.refreshToken": "old-refresh", "spotify.expiry": "1"])
+        let auth = SpotifyAuth(http: MusicHTTP(transport: HeldRefreshTransport(gate: gate)), store: store)
+        let ask = Task { try await auth.validAccessToken() }
+        try await Task.sleep(for: .milliseconds(100))
+        await auth.signOut()
+        gate.open()
+        _ = try? await ask.value
+        #expect(store.read("spotify.accessToken") == nil)
+        #expect(store.read("spotify.refreshToken") == nil)
+    }
+
+    @Test func aNewSignInSurvivesTheOldRefreshEnding() async throws {
+        let gate = RefreshGate()
+        let store = MemorySpotifySecretStore(["spotify.clientID": "id", "spotify.refreshToken": "old-refresh", "spotify.expiry": "1"])
+        let auth = SpotifyAuth(http: MusicHTTP(transport: HeldRefreshTransport(gate: gate)), store: store)
+        let ask = Task { try await auth.validAccessToken() }
+        try await Task.sleep(for: .milliseconds(100))
+        await auth.signOut()
+        store.write("fresh-refresh", for: "spotify.refreshToken")   // the person signed in again
+        gate.open()
+        _ = try? await ask.value
+        #expect(store.read("spotify.refreshToken") == "fresh-refresh")
+    }
+}

@@ -4,7 +4,7 @@ import Foundation
 
 @MainActor @Suite("One country for the whole of Music") struct MusicRegionChoiceTests {
     private func fresh() -> (MusicRegionChoice, UserDefaults) {
-        let d = UserDefaults(suiteName: "region-test-\(UUID().uuidString)")!
+        let d = TestDefaults.make("region-test-\(UUID().uuidString)")!
         return (MusicRegionChoice(defaults: d, locale: Locale(identifier: "en_US")), d)
     }
 

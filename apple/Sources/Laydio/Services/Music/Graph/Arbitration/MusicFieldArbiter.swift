@@ -73,11 +73,11 @@ enum MusicFieldAuthority {
         case (.composer, "wikidata"), (.lyricist, "wikidata"), (.singer, "wikidata"): return 0.8
         case (.composer, "discogs"), (.lyricist, "discogs"), (.singer, "discogs"), (.performer, "discogs"): return 0.7
         case (.composer, "jiosaavn"), (.lyricist, "jiosaavn"), (.singer, "jiosaavn"): return 0.55
-        case (.composer, "appleMusic"), (.lyricist, "appleMusic"), (.singer, "appleMusic"): return 0.5
+        case (.composer, "itunes"), (.lyricist, "itunes"), (.singer, "itunes"): return 0.5
         case (.filmAssociation, "tmdb"), (.filmAssociation, "wikidata"), (.releaseYear, "tmdb"), (.region, "wikidata"), (.franchise, "tmdb"), (.franchise, "wikidata"): return 0.9
         case (.filmAssociation, "imdb"), (.releaseYear, "imdb"): return 0.75
         case (.language, "musicbrainz"), (.releaseYear, "musicbrainz"), (.soundtrackEdition, "musicbrainz"), (.translation, "musicbrainz"): return 0.9
-        case (.language, "jiosaavn"), (.language, "appleMusic"), (.releaseYear, "jiosaavn"), (.releaseYear, "appleMusic"), (.language, "provider"): return 0.6
+        case (.language, "jiosaavn"), (.language, "itunes"), (.releaseYear, "jiosaavn"), (.releaseYear, "itunes"), (.language, "provider"): return 0.6
         case (.language, "graph"), (.language, "film"): return 0.7
         case (.raga, "wikipedia"), (.raga, "wikidata"), (.tala, "wikidata"): return 0.8
         case (.raga, "saraga"), (.tala, "saraga"): return 0.9

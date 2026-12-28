@@ -52,17 +52,23 @@ enum MusicFilmGraphBridge {
 struct MusicGraphWritingFilmSource: MusicFilmSource {
     var base: any MusicFilmSource
     var resolver: MusicEntityResolver
+    /// Counts privacy wipes; a film fetched before a wipe is not written after it.
+    var wipeCount: @Sendable () -> Int = { 0 }
     var source: MusicFilmInfo.Source { base.source }
 
     func film(for identity: MusicFilmIdentity) async throws -> MusicFilmInfo? {
+        let started = wipeCount(), current = wipeCount   // read before the fetch: a wipe that lands while it runs must stop the write
         guard let info = try await base.film(for: identity) else { return nil }
         let batch = MusicFilmGraphBridge.batch(from: info)
-        Task.detached(priority: .utility) { [resolver] in _ = try? await resolver.ingest(batch) }
+        Task.detached(priority: .utility) { [resolver] in
+            guard current() == started, await resolver.writesAllowed() else { return }
+            _ = try? await resolver.ingest(batch)
+        }
         return info
     }
 
     /// The film layer's sources, each wrapped. Pass the result as `MusicFilmService(sources:)`.
-    static func wrap(_ sources: [any MusicFilmSource], resolver: MusicEntityResolver) -> [any MusicFilmSource] {
-        sources.map { MusicGraphWritingFilmSource(base: $0, resolver: resolver) }
+    static func wrap(_ sources: [any MusicFilmSource], resolver: MusicEntityResolver, wipeCount: @escaping @Sendable () -> Int = { 0 }) -> [any MusicFilmSource] {
+        sources.map { MusicGraphWritingFilmSource(base: $0, resolver: resolver, wipeCount: wipeCount) }
     }
 }

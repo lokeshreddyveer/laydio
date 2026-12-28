@@ -60,7 +60,7 @@ private final class Counter: @unchecked Sendable {
 @MainActor
 private func makeRegistry(_ ps: [CountingAudio]) throws -> MusicRegistry {
     let suite = "music.speed." + UUID().uuidString
-    let d = try #require(UserDefaults(suiteName: suite))
+    let d = try #require(TestDefaults.make(suite))
     d.removePersistentDomain(forName: suite)
     let r = MusicRegistry(defaults: d)
     for p in ps { r.register(p); r.setEnabled(true, id: p.info.id) }
@@ -293,11 +293,11 @@ struct StartSpeedReadAheadTests {
         }
         let a = await ra.block(0)
         #expect(a?.count == 131_072)
-        try? await Task.sleep(nanoseconds: 100_000_000)
+        await waitFor { fetched.count >= 3 }
         #expect(fetched.count == 3) // block 0 plus two ahead
         _ = await ra.block(0)
         _ = await ra.block(1)
-        try? await Task.sleep(nanoseconds: 100_000_000)
+        await waitFor { fetched.count >= 4 }
         #expect(fetched.count == 4) // block 3 joined; 0, 1 and 2 were not fetched again
         ra.stop()
     }
@@ -427,5 +427,39 @@ struct StartSpeedTimelineTests {
         #expect(MusicFastStart.shouldRelax(playedSeconds: MusicFastStart.relaxAfter, isWaiting: false))
         #expect(MusicFastStart.shouldRelax(playedSeconds: 1, isWaiting: true))
         #expect(!MusicFastStart.shouldRelax(playedSeconds: 0.1, isWaiting: true))
+    }
+}
+
+@MainActor @Suite struct PreResolverCancelledTests {
+    @Test func aSongWhoseLookupWasCancelledCanBeHintedAgain() {
+        var limits = MusicPreResolver.Limits()
+        limits.perHint = 1
+        let pr = MusicPreResolver(limits: limits, warm: { _ in try? await Task.sleep(nanoseconds: 5_000_000_000) })
+        func track(_ id: String) -> MusicTrack { MusicTrack(id: id, providerID: "p", title: id, durationMs: 1000, artists: []) }
+        #expect(pr.hint([track("a")]) == ["p:a"])
+        #expect(pr.hint([track("b")]) == ["p:b"], "the newer hint cancels the older lookup")
+        #expect(pr.hint([track("a")]) == ["p:a"], "a was cut short, so it is not counted as warmed")
+        pr.cancelAll()
+    }
+
+    @Test func aCancelledLookupDoesNotClearTheOneThatReplacedIt() async {
+        var limits = MusicPreResolver.Limits()
+        limits.perHint = 1
+        let pr = MusicPreResolver(limits: limits, warm: { _ in try? await Task.sleep(nanoseconds: 5_000_000_000) })
+        func track(_ id: String) -> MusicTrack { MusicTrack(id: id, providerID: "p", title: id, durationMs: 1000, artists: []) }
+        pr.hint([track("a")]); pr.hint([track("b")]); pr.hint([track("a")])
+        for _ in 0..<50 { await Task.yield() }   // the cancelled lookups finish and report back
+        #expect(pr.inflightCount == 1, "a's second lookup is still tracked")
+        pr.cancelAll()
+    }
+
+    @Test func theSameHintTwiceKeepsItsLookups() {
+        let pr = MusicPreResolver(limits: MusicPreResolver.Limits(), warm: { _ in try? await Task.sleep(nanoseconds: 5_000_000_000) })
+        func track(_ id: String) -> MusicTrack { MusicTrack(id: id, providerID: "p", title: id, durationMs: 1000, artists: []) }
+        pr.hint([track("a"), track("b")])
+        let before = pr.inflightCount
+        pr.hint([track("a"), track("b")])
+        #expect(pr.inflightCount == before && before > 0, "repeating a hint must not cancel its own lookups")
+        pr.cancelAll()
     }
 }

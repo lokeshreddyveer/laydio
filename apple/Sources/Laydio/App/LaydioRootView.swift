@@ -44,6 +44,7 @@ struct LaydioRootView: View {
         .onChange(of: scenePhase) { _, phase in
             // Coming forward is a good moment to look for news; going back is when iOS can be asked for a background look later.
             if phase == .active, !TestIsolation.isIsolated { Task { let hub = MusicHub.shared; await hub.notices.runChecks(hub: hub, background: false) } }
+            if phase == .background, !TestIsolation.isIsolated { MusicHub.shared.flushForExit(endingPlay: false) }
             #if os(iOS)
             if phase == .background, !TestIsolation.isIsolated { MusicNotifier.scheduleBackgroundTask() }
             #endif

@@ -98,7 +98,7 @@ struct MusicSmartOfflineGroup: View {
             if on {
                 MusicToggleRow(title: "Only on Wi-Fi", detail: "Do not use mobile data or a hotspot for these downloads.", isOn: Binding(get: { wifiOnly }, set: { wifiOnly = $0; hub.smartOffline.setWifiOnly($0) }))
                 MusicSettingsRow(title: "Storage limit", atlas: nil, detail: nil, info: nil) {
-                    Picker("", selection: Binding(get: { limit }, set: { limit = $0; hub.smartOffline.setLimitGB($0) })) {
+                    Picker(Localized.string("Storage limit"), selection: Binding(get: { limit }, set: { limit = $0; hub.smartOffline.setLimitGB($0) })) {
                         ForEach(MusicSmartOffline.limitChoices, id: \.self) { Text(verbatim: "\($0) GB").tag($0) }
                     }
                     .labelsHidden().fixedSize()
@@ -122,6 +122,7 @@ struct MusicDataPrivacyGroup: View {
     var body: some View {
         MusicSettingsGroup(title: "Your data", footer: "Downloads stay on this device, and your library syncs only through your own iCloud Drive if you leave that on. There is no account and no analytics. A source contacts its service when you search, play or open a page.") {
             MusicButtonRow(title: "Delete all music data", button: "Delete…", role: .destructive) { confirmWipe = true }
+            MusicResetPreferencesRow(hub: hub)
         }
         .confirmationDialog("Delete all music data?", isPresented: $confirmWipe, titleVisibility: .visible) {
             Button("Delete everything", role: .destructive) { Task { await hub.wipeAll() } }.atlas("control.music.settingsDataAndPrivacyDeleteEverything")
@@ -151,17 +152,5 @@ struct MusicSourceChangesGroup: View {
 
     private static func reasonLabel(_ r: MusicChangeReason) -> String {
         switch r { case .switch: "switch"; case .setup: "setup"; case .wipe: "wipe"; case .migration: "migration"; case .plugin: "add-on"; case .unregister: "removed"; case .newSource: "turned on because it is new" }
-    }
-}
-
-struct MusicAboutGroup: View {
-    var body: some View {
-        MusicSettingsGroup(title: "About") {
-            MusicValueRow(title: "Version", value: MusicSettingsPage.versionText)
-            #if os(macOS)
-            MusicButtonRow(title: "Updates", detail: LaydioUpdater.shared.isAvailable ? "Laydio checks about once a day." : "Only the downloaded app checks for updates.",
-                           button: "Check for Updates…", disabled: !LaydioUpdater.shared.isAvailable) { LaydioUpdater.shared.checkForUpdates() }
-            #endif
-        }
     }
 }

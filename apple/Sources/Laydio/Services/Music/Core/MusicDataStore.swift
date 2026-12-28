@@ -16,6 +16,8 @@ actor MusicDataStore {
     private let clock: @Sendable () -> Date
     /// The size of everything saved, kept as a running total so the limit is checked on EVERY write, not now and then.
     private var total: Int?
+    /// Counts privacy wipes, so a writer that started before one can tell and drop its answer.
+    private(set) var wipes = 0
     /// Rows removed per transaction when the size limit is passed.
     static let pruneBatch = 200
 
@@ -27,21 +29,32 @@ actor MusicDataStore {
 
     // MARK: open
 
-    private func open() -> OpaquePointer? {
+    private func open(canRebuild: Bool = true) -> OpaquePointer? {
         if let db { return db }
         try? FileManager.default.createDirectory(at: path.deletingLastPathComponent(), withIntermediateDirectories: true)
         var handle: OpaquePointer?
         guard sqlite3_open_v2(path.path, &handle, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX, nil) == SQLITE_OK, let h = handle else {
             if let handle { sqlite3_close(handle) }
-            return nil
+            return canRebuild ? rebuild() : nil
         }
         sqlite3_busy_timeout(h, 2_000)
         exec(h, "PRAGMA journal_mode=WAL")
         exec(h, "PRAGMA synchronous=NORMAL")
-        exec(h, "CREATE TABLE IF NOT EXISTS entries (key TEXT PRIMARY KEY, saved REAL NOT NULL, used REAL NOT NULL, size INTEGER NOT NULL, payload BLOB NOT NULL) WITHOUT ROWID")
-        exec(h, "CREATE INDEX IF NOT EXISTS entries_used ON entries(used)")
+        // sqlite3_open succeeds on a file that is not a database; the first statement is what notices. Everything here can be fetched again, so a damaged file is replaced.
+        guard exec(h, "CREATE TABLE IF NOT EXISTS entries (key TEXT PRIMARY KEY, saved REAL NOT NULL, used REAL NOT NULL, size INTEGER NOT NULL, payload BLOB NOT NULL) WITHOUT ROWID"),
+              exec(h, "CREATE INDEX IF NOT EXISTS entries_used ON entries(used)") else {
+            sqlite3_close(h)
+            return canRebuild ? rebuild() : nil
+        }
         db = h
         return h
+    }
+
+    /// Deletes the database file and its journals and opens a fresh one, once.
+    private func rebuild() -> OpaquePointer? {
+        for suffix in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: path.path + suffix) }
+        total = nil
+        return open(canRebuild: false)
     }
 
     @discardableResult private func exec(_ h: OpaquePointer, _ sql: String) -> Bool { sqlite3_exec(h, sql, nil, nil, nil) == SQLITE_OK }
@@ -52,17 +65,20 @@ actor MusicDataStore {
     func get(_ key: String) -> Row? {
         guard let h = open() else { return nil }
         var st: OpaquePointer?
-        guard sqlite3_prepare_v2(h, "SELECT payload, saved FROM entries WHERE key = ?1", -1, &st, nil) == SQLITE_OK else { return nil }
+        guard sqlite3_prepare_v2(h, "SELECT payload, saved FROM entries WHERE key = ?1", -1, &st, nil) == SQLITE_OK else { replaceIfDamaged(h); return nil }
         defer { sqlite3_finalize(st) }
         sqlite3_bind_text(st, 1, key, -1, Self.transient)
-        guard sqlite3_step(st) == SQLITE_ROW, let bytes = sqlite3_column_blob(st, 0) else { return nil }
+        let step = sqlite3_step(st)
+        if step == SQLITE_CORRUPT || step == SQLITE_NOTADB { replaceIfDamaged(h); return nil }
+        guard step == SQLITE_ROW, let bytes = sqlite3_column_blob(st, 0) else { return nil }
         let data = Data(bytes: bytes, count: Int(sqlite3_column_bytes(st, 0)))
         let saved = Date(timeIntervalSince1970: sqlite3_column_double(st, 1))
         touch(key, h)
         return Row(data: data, savedAt: saved)
     }
 
-    func put(_ key: String, data: Data) {
+    func put(_ key: String, data: Data, unlessWipedSince started: Int? = nil) {
+        if let started, started != wipes { return }
         guard let h = open() else { return }
         var st: OpaquePointer?
         guard sqlite3_prepare_v2(h, "INSERT OR REPLACE INTO entries (key, saved, used, size, payload) VALUES (?1, ?2, ?2, ?3, ?4)", -1, &st, nil) == SQLITE_OK else { return }
@@ -71,7 +87,9 @@ actor MusicDataStore {
         sqlite3_bind_double(st, 2, clock().timeIntervalSince1970)
         sqlite3_bind_int64(st, 3, Int64(data.count))
         _ = data.withUnsafeBytes { sqlite3_bind_blob(st, 4, $0.baseAddress, Int32(data.count), Self.transient) }
-        guard sqlite3_step(st) == SQLITE_DONE else { return }
+        let done = sqlite3_step(st)
+        if done == SQLITE_CORRUPT || done == SQLITE_NOTADB { replaceIfDamaged(h); return }
+        guard done == SQLITE_DONE else { return }
         // A replaced key is counted twice until the next prune recounts; that only ever prunes early, never late.
         if let t = total { total = t + data.count } else { total = scalar("SELECT COALESCE(SUM(size), 0) FROM entries") }
         if let t = total, t > maxBytes { prune(h) }
@@ -92,12 +110,21 @@ actor MusicDataStore {
 
     /// The privacy wipe: the database file and its journal are deleted; the next use starts empty.
     func wipe() {
+        wipes &+= 1
         if let db { sqlite3_close(db); self.db = nil }
         total = nil
         for suffix in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: path.path + suffix) }
     }
 
     // MARK: housekeeping
+
+    /// A page that reads badly after the file opened fine: everything here can be fetched again, so the file is dropped and the next call starts a new one.
+    private func replaceIfDamaged(_ h: OpaquePointer) {
+        let code = sqlite3_errcode(h)
+        guard code == SQLITE_CORRUPT || code == SQLITE_NOTADB else { return }
+        sqlite3_close(h); db = nil; total = nil
+        for suffix in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: path.path + suffix) }
+    }
 
     private func touch(_ key: String, _ h: OpaquePointer) {
         var st: OpaquePointer?

@@ -103,7 +103,10 @@ final class MusicSmartOffline {
 
     private static func isFailed(_ s: MusicDownloadItem.State) -> Bool { if case .failed = s { return true } else { return false } }
 
-    private func persist() { try? JSONEncoder().encode(Array(managed).sorted()).write(to: stateURL, options: .atomic) }
+    private func persist() {
+        if managed.isEmpty { try? FileManager.default.removeItem(at: stateURL); return }
+        try? JSONEncoder().encode(Array(managed).sorted()).write(to: stateURL, options: .atomic)
+    }
 
     /// One pass: tidy to the limit, then queue what is most wanted, a few at a time.
     func runOnce() async {

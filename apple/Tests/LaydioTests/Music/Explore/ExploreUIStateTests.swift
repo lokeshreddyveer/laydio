@@ -9,7 +9,7 @@ struct ExploreUIStateTests {
     private func rig(region: String = "us", enable: [String] = [ITunesChartsDiscoveryProvider.id], fetcher: (any ExploreFetching)? = nil, defaults existing: UserDefaults? = nil) -> Rig {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("uistate-\(UUID().uuidString)", isDirectory: true)
         let suite = "uistate.\(UUID().uuidString)"
-        let defaults = existing ?? UserDefaults(suiteName: suite)!
+        let defaults = existing ?? TestDefaults.make(suite)!
         defaults.set(region, forKey: MusicDiscoveryRegion.defaultsKey)
         let hub = MusicHub(directory: root, defaults: defaults)
         for id in enable { hub.registry.setEnabled(true, id: id) }
@@ -34,7 +34,7 @@ struct ExploreUIStateTests {
     // MARK: customize Discover
 
     @Test func theDiscoverLayoutIsKeptAndAShelfAddedLaterStillAppears() {
-        let suite = "uilayout.\(UUID().uuidString)"; let d = UserDefaults(suiteName: suite)!
+        let suite = "uilayout.\(UUID().uuidString)"; let d = TestDefaults.make(suite)!
         defer { d.removePersistentDomain(forName: suite) }
         var l = ExploreDiscoverLayout()
         l.hidden.insert("communityFavorites"); l.move("exploreByLanguage", by: -1); l.save(d)
@@ -333,7 +333,7 @@ struct ExploreUIStateTests {
 
     private func releaseRig(_ loader: @escaping ExploreReleaseLoader) -> Rig {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("uistate-\(UUID().uuidString)", isDirectory: true)
-        let suite = "uistate.\(UUID().uuidString)"; let defaults = UserDefaults(suiteName: suite)!
+        let suite = "uistate.\(UUID().uuidString)"; let defaults = TestDefaults.make(suite)!
         defaults.set("us", forKey: MusicDiscoveryRegion.defaultsKey)
         let hub = MusicHub(directory: root, defaults: defaults)
         hub.registry.setEnabled(true, id: ITunesChartsDiscoveryProvider.id)
@@ -435,5 +435,16 @@ struct ExploreUIStateTests {
         r.model.choose(provider: AudiusTrendingDiscoveryProvider.id)
         r.model.choose(region: "fr")
         #expect(r.model.selection.provider == nil && !r.model.plan.plans.isEmpty, "a worldwide-only source is not carried to a country it does not serve")
+    }
+}
+
+struct DiscoverLayoutHiddenNeighbourTests {
+    @Test func moveSkipsOverAHiddenSection() {
+        var l = ExploreDiscoverLayout()
+        let a = l.order[0], b = l.order[1], c = l.order[2]
+        l.hidden.insert(b)
+        l.move(c, by: -1)   // the section above c that is shown is a, because b is hidden
+        #expect(l.order.firstIndex(of: c)! < l.order.firstIndex(of: a)!)
+        #expect(l.order.firstIndex(of: b) == 1, "the hidden section did not move")
     }
 }

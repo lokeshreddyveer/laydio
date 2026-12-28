@@ -133,7 +133,7 @@ private func base(_ id: String, _ extra: [String: Any] = [:]) -> [String: Any] {
 
 @Suite("Live radio: player") @MainActor struct LiveRadioPlayerTests {
     private func make(instant: Bool) -> (LiveRadioPlayer, FakeLiveEngine, LiveRadioLibrary) {
-        let lib = LiveRadioLibrary(defaults: UserDefaults(suiteName: "live.\(UUID())")!)
+        let lib = LiveRadioLibrary(defaults: TestDefaults.make("live.\(UUID())")!)
         let e = FakeLiveEngine()
         let p = LiveRadioPlayer(library: lib, engine: e)
         p.claimAudio = {}; p.releaseAudio = {}; p.countClick = { _ in }
@@ -213,7 +213,7 @@ private func base(_ id: String, _ extra: [String: Any] = [:]) -> [String: Any] {
     private let st = LiveStation(id: "s1", name: "One", stream: URL(string: "https://s.example/1")!, tags: ["jazz"], languageCodes: ["en"])
 
     @Test func favouritesAndRecentsPersist() {
-        let d = UserDefaults(suiteName: "live.lib.\(UUID())")!
+        let d = TestDefaults.make("live.lib.\(UUID())")!
         let lib = LiveRadioLibrary(defaults: d)
         lib.toggleFavourite(st); lib.recordStart(st)
         let again = LiveRadioLibrary(defaults: d)
@@ -223,13 +223,13 @@ private func base(_ id: String, _ extra: [String: Any] = [:]) -> [String: Any] {
     }
 
     @Test func recentsAreBounded() {
-        let lib = LiveRadioLibrary(defaults: UserDefaults(suiteName: "live.lib.\(UUID())")!)
+        let lib = LiveRadioLibrary(defaults: TestDefaults.make("live.lib.\(UUID())")!)
         for i in 0..<40 { lib.recordStart(LiveStation(id: "\(i)", name: "\(i)", stream: URL(string: "https://s.example/\(i)")!)) }
         #expect(lib.recents.count == LiveRadioLibrary.recentLimit && lib.recents.first?.id == "39")
     }
 
     @Test func chosenLanguagesWinAndUnknownTeachesNothing() {
-        let lib = LiveRadioLibrary(defaults: UserDefaults(suiteName: "live.lib.\(UUID())")!)
+        let lib = LiveRadioLibrary(defaults: TestDefaults.make("live.lib.\(UUID())")!)
         lib.recordListen(LiveStation(id: "u", name: "u", stream: URL(string: "https://s.example/u")!))
         #expect(!lib.languages.contains(""))
         lib.chosenLanguages = ["te"]

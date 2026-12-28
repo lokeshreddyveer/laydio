@@ -58,9 +58,10 @@ actor MusicPersonAwardsLoader {
     static let shared = MusicPersonAwardsLoader()
     private var memory: [String: [MusicPersonAward]] = [:]
     private var inFlight: [String: Task<[MusicPersonAward], Never>] = [:]
+    private var epoch = 0
 
     /// The privacy wipe: what was read for the artists the person opened is forgotten.
-    func wipe() { for (_, t) in inFlight { t.cancel() }; inFlight = [:]; memory = [:] }
+    func wipe() { epoch &+= 1; for (_, t) in inFlight { t.cancel() }; inFlight = [:]; memory = [:] }
 
     func awards(qid: String, readingLanguages: [String], transport: any MusicMetadataTransport) async -> [MusicPersonAward] {
         guard qid.hasPrefix("Q"), qid.dropFirst().allSatisfy(\.isNumber) else { return [] }
@@ -78,14 +79,15 @@ actor MusicPersonAwardsLoader {
 
     private func fetch(qid: String, langs: [String], key: String, transport: any MusicMetadataTransport) async -> [MusicPersonAward] {
         let api = URL(string: "https://www.wikidata.org/w/api.php")!
+        let started = epoch   // a read that returns after the wipe is not remembered
         guard let data = try? await transport.get(api, query: ["action": "wbgetentities", "ids": qid, "props": "claims", "format": "json"], headers: MusicSourceKit.headers) else { return [] }
         // Newest first before the cut, so the 50 kept are the 50 most recent (claims with no year last), not the first 50 in Wikidata's order.
         let claims = Array(MusicPersonAwardsRules.parseClaims(data, qid: qid).sorted { ($0.year ?? 0) > ($1.year ?? 0) }.prefix(50))
-        guard !claims.isEmpty else { memory[key] = []; return [] }
+        guard !claims.isEmpty else { if epoch == started { memory[key] = [] }; return [] }
         let ids = Array(Set(claims.map(\.qid))).sorted().joined(separator: "|")
         guard let labelData = try? await transport.get(api, query: ["action": "wbgetentities", "ids": ids, "props": "labels", "languages": langs.joined(separator: "|"), "format": "json"], headers: MusicSourceKit.headers) else { return [] }
         let result = MusicPersonAwardsRules.awards(claims: claims, labels: MusicPersonAwardsRules.parseLabels(labelData, languages: langs))
-        memory[key] = result
+        if epoch == started { memory[key] = result }
         return result
     }
 }

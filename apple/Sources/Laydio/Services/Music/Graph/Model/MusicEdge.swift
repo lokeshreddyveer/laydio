@@ -75,7 +75,7 @@ struct MusicEdgeClaim: Sendable {
 enum MusicSourceFamily {
     static func of(_ s: MusicSourceID) -> String {
         switch s.rawValue {
-        case "jiosaavn", "appleMusic", "ytMusic", "deezer", "spotify", "audius", "graph", "provider": "catalogue"
+        case "jiosaavn", "itunes", "ytmusic", "deezer", "spotify", "audius", "graph", "provider": "catalogue"
         case "wikidata", "wikipedia": "wikimedia"
         case "musicbrainz", "listenbrainz": "musicbrainz"
         default: s.rawValue

@@ -27,7 +27,7 @@ struct ScrobbleTrackInfo: Hashable, Sendable {
 
     init(_ t: MusicTrack) {
         self.init(uid: t.uid, title: t.title, artists: t.artists.map(\.name), album: t.album?.title ?? "",
-                  isVideo: Self.videoProviders.contains(t.providerID), durationMs: t.durationMs, isLocal: t.providerID == "local")
+                  isVideo: t.isVideo == true || Self.videoProviders.contains(t.providerID), durationMs: t.durationMs, isLocal: t.providerID == "local")
     }
 }
 

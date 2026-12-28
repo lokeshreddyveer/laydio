@@ -18,8 +18,10 @@ struct ExploreReleasesPage: View {
     /// The date of a release when it is known to the day; nil for a release dated only by a month or a year (it is not "this week" on that evidence).
     private func day(_ a: MusicAlbum) -> Date? {
         guard let d = a.releaseDate, d.count >= 10 else { return nil }
-        let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; f.locale = Locale(identifier: "en_US_POSIX")
-        return f.date(from: String(d.prefix(10)))
+        let parts = d.prefix(10).split(separator: "-", omittingEmptySubsequences: false)
+        guard parts.count == 3, parts[0].count == 4, parts[1].count == 2, parts[2].count == 2,
+              let y = Int(parts[0]), let m = Int(parts[1]), let dd = Int(parts[2]) else { return nil }
+        return Calendar(identifier: .gregorian).date(from: DateComponents(year: y, month: m, day: dd))
     }
 
     var body: some View {

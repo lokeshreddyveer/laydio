@@ -43,27 +43,39 @@ struct ExploreLanguageCategoryPage: View {
     /// Which specialty hubs (soundtracks, classical, traditional) have releases tagged with the language.
     private(set) var hubs: Set<String> = []
     private var started = ""
+    private var task: Task<Void, Never>?
+    private var run = 0
 
     func load(model: ExploreModel, language: MusicLanguage) {
         guard let code = ExploreScope.musicBrainzCode(for: language), started != language.rawValue + String(model.eraStart ?? 0) else { return }
         started = language.rawValue + String(model.eraStart ?? 0)
+        // A new language or era replaces the run that is still asking: it is stopped and its answers dropped, so nothing from it lands in the new lists.
+        task?.cancel(); run += 1
+        let id = run
+        genres = []; decades = []; hubs = []
         probing = true
         let now = ExploreCategoryCatalog.currentYear, start = model.eraStart ?? 1950
         let candidates = ExploreCategoryCatalog.categories(.genre, in: model.collections, registry: model.genreRegistry, earliestDecade: model.eraStart).prefix(40)
         let loader = model.catalogueLoader
-        Task {
+        task = Task { [weak self] in
             for hubID in ["soundtracks", "classical", "traditional"] {
                 guard let h = ExploreSpecialty.hub(hubID) else { continue }
                 var q = ExploreCatalogueQuery(language: code); q.tags = h.tags; q.type = h.type
-                if let p = try? await loader(q, .albums), !p.albums.isEmpty { hubs.insert(hubID) }
+                let p = try? await loader(q, .albums)
+                guard let self, self.run == id, !Task.isCancelled else { return }
+                if let p, !p.albums.isEmpty { self.hubs.insert(hubID) }
             }
             for d in stride(from: now / 10 * 10, through: start, by: -10) {
-                if let p = try? await loader(ExploreCatalogueQuery(fromYear: d, toYear: min(d + 9, now), language: code), .albums), !p.albums.isEmpty { decades.append(d) }
+                let p = try? await loader(ExploreCatalogueQuery(fromYear: d, toYear: min(d + 9, now), language: code), .albums)
+                guard let self, self.run == id, !Task.isCancelled else { return }
+                if let p, !p.albums.isEmpty { self.decades.append(d) }
             }
             for c in candidates {
-                if let p = try? await loader(ExploreCatalogueQuery(genre: c.name, language: code), .albums), !p.albums.isEmpty { genres.append(c) }
+                let p = try? await loader(ExploreCatalogueQuery(genre: c.name, language: code), .albums)
+                guard let self, self.run == id, !Task.isCancelled else { return }
+                if let p, !p.albums.isEmpty { self.genres.append(c) }
             }
-            probing = false
+            if let self, self.run == id { self.probing = false }
         }
     }
 }

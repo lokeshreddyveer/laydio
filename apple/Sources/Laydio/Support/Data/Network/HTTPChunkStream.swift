@@ -6,7 +6,7 @@ import Foundation
 /// - Bounded: when more than `highWater` bytes wait unread, the task is suspended and resumed once the reader has drained below `lowWater`, so a
 ///   fast network never piles a whole file into memory ahead of a slow reader (the audio proxy's client, a disk write).
 /// - Cancellable: cancelling the reading task, or the reader leaving the loop early (its iterator is released), cancels the network task.
-/// - Redirects follow the same rules as the rest of the client: the caller's address check, then `RedirectPolicy.sanitized` (secrets dropped
+/// - Redirects follow the same rules as the rest of the client: the caller's address check, then `RedirectPolicy.next` (an https-to-http move refused, secrets dropped
 ///   off-origin, plain-HTTP public addresses asked for over HTTPS).
 final class HTTPChunkStream: NSObject, URLSessionDataDelegate, AsyncSequence, @unchecked Sendable {
     typealias Element = Data
@@ -146,6 +146,6 @@ final class HTTPChunkStream: NSObject, URLSessionDataDelegate, AsyncSequence, @u
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
         if let allowRedirect, let u = request.url, !allowRedirect(u) { completionHandler(nil); return }
-        completionHandler(RedirectPolicy.sanitized(request, after: task.originalRequest ?? request))
+        completionHandler(RedirectPolicy.next(request, after: task.originalRequest ?? request))
     }
 }

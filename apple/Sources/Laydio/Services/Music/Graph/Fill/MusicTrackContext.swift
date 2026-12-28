@@ -27,6 +27,7 @@ struct MusicTrackContext: Hashable, Sendable {
 actor MusicTrackContextReader {
     private let store: any MusicGraphStoring
     private var cache: [MusicEntityID: MusicTrackContext] = [:]
+    var cachedCount: Int { cache.count }
     private var order: [MusicEntityID] = []
     private let capacity: Int
     init(store: any MusicGraphStoring, capacity: Int = 2_000) { self.store = store; self.capacity = max(50, capacity) }
@@ -73,7 +74,7 @@ actor MusicTrackContextReader {
             }
         }
         remember(live, ctx)
-        if live != song { cache[song] = ctx }
+        if live != song { remember(song, ctx) }   // an alias is bounded and evicted like any other entry
         return ctx
     }
 
@@ -88,7 +89,8 @@ actor MusicTrackContextReader {
     func clear() { cache.removeAll(); order.removeAll() }
 
     private func remember(_ id: MusicEntityID, _ c: MusicTrackContext) {
-        if cache.count >= capacity, let first = order.first { cache[first] = nil; order.removeFirst() }
+        if cache[id] != nil { order.removeAll { $0 == id } }
+        else if cache.count >= capacity, let first = order.first { cache[first] = nil; order.removeFirst() }
         cache[id] = c; order.append(id)
     }
 }

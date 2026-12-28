@@ -61,7 +61,7 @@ import Foundation
 
     @Test func recentSearchesSaveLoadAndClear() throws {
         let suite = "music.test.\(UUID().uuidString)"
-        let d = try #require(UserDefaults(suiteName: suite))
+        let d = try #require(TestDefaults.make(suite))
         defer { d.removePersistentDomain(forName: suite) }
         var r = MusicRecentSearches(defaults: d)
         r.add("jazz"); r.save(to: d)

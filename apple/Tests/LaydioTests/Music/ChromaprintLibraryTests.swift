@@ -66,7 +66,9 @@ struct ChromaprintLibraryTests {
         defer { try? FileManager.default.removeItem(at: url) }
         let task = Task { try await ChromaprintLibrary.fingerprint(url) }
         task.cancel()
-        do { _ = try await task.value } catch { #expect(error is CancellationError) }
+        var thrown: Error?
+        do { _ = try await task.value } catch { thrown = error }
+        #expect(thrown is CancellationError, "a cancelled fingerprint must end with a cancellation, not a result")
     }
 }
 #endif

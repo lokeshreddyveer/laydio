@@ -106,7 +106,7 @@ enum MusicPersonWikidataParser {
     private static func works(from accs: [String: Acc], retrievedAt: Date) -> [MusicPersonWork] {
         var out: [MusicPersonWork] = []
         for (qid, a) in accs {
-            guard let label = a.label, !label.hasPrefix("Q") || label.count > 12 else { continue }   // an unlabelled item shows its own id: skip
+            guard let label = a.label, !isQID(label) else { continue }   // an unlabelled item shows its own id: skip
             // One episode of a show is not a film: the show itself is the credit (Wikidata's "television series episode").
             if a.inst.contains(episodeClass) { continue }
             let lower = label.lowercased()
@@ -142,7 +142,7 @@ enum MusicPersonWikidataParser {
             if let i = tail(v("inst")), isQID(i) { a.inst.insert(i) }
             if let i = v("imdb") { a.imdb = a.imdb ?? i }
             if let r = v("rg") { a.rg = a.rg ?? r }
-            if let s = tail(v("st")), isQID(s) { let l = v("stLabel") ?? ""; a.st[s] = l.hasPrefix("Q") && l.count < 14 ? "" : l }
+            if let s = tail(v("st")), isQID(s) { let l = v("stLabel") ?? ""; a.st[s] = isQID(l) ? "" : l }
             accs[q] = a
         }
         return works(from: accs, retrievedAt: retrievedAt)

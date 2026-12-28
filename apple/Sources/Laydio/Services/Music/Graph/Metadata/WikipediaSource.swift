@@ -314,7 +314,8 @@ struct WikipediaSource: MusicMetadataSource {
         guard r.facet == MusicFacet.filmCredits else { throw MusicSourceError.unsupported(r.facet) }
         guard let lang = r.param("lang"), lang.allSatisfy({ $0.isLetter }), lang.count <= 3, let title = r.param("article") else { throw MusicSourceError.badRequest("article") }
         let filmRef: MusicDraftRef
-        if let q = r.param("qid") { filmRef = .external(.film, ExternalID(.wikidata, q)) } else { filmRef = .local(.film, r.param("filmKey") ?? title) }
+        let filmKind: MusicEntityKind = r.param("kind").flatMap(MusicEntityKind.init(slug:)).flatMap { $0 == .series ? $0 : nil } ?? .film   // a series holds its Wikidata id under its own kind
+        if let q = r.param("qid") { filmRef = .external(filmKind, ExternalID(.wikidata, q)) } else { filmRef = .local(.film, r.param("filmKey") ?? title) }
         let d = try await transport.get(api(lang), query: ["action": "parse", "page": title, "prop": "wikitext", "format": "json", "formatversion": "2", "redirects": "1"], headers: MusicSourceKit.headers)
         guard let text = MusicWikipediaParser.wikitext(d) else { throw MusicError.network("unexpected reply") }
         return MusicWikipediaParser.film(wikitext: text, lang: lang, article: title, film: filmRef, retrievedAt: now)

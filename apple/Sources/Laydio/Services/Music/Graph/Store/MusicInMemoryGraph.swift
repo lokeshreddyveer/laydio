@@ -100,7 +100,7 @@ actor MusicInMemoryGraph: MusicGraphStoring {
             for (k, v) in d.attrs where upgrade || attrs[k] == nil { attrs[k] = v }
             r.snap.subkind = pick(cur.subkind, d.subkind); r.snap.name = newName; r.snap.nameLatin = MusicGraphText.latin(newName)
             r.snap.lang = pick(cur.lang, d.lang); r.snap.year = pick(cur.year, d.year); r.snap.yearEnd = pick(cur.yearEnd, d.yearEnd)
-            r.snap.country = pick(cur.country, d.country); r.snap.durationMs = pick(cur.durationMs, d.durationMs); r.snap.imageRef = pick(cur.imageRef, d.imageRef)
+            r.snap.country = pick(cur.country, d.country); r.snap.durationMs = pick(cur.durationMs, d.durationMs); r.snap.imageRef = upgrade ? (d.imageRef ?? cur.imageRef) : MusicImageRank.better(stored: cur.imageRef, new: d.imageRef, kind: d.kind)
             r.snap.attrs = attrs; r.snap.provisional = cur.provisional && d.provisional; r.snap.pinned = cur.pinned || d.pinned
             r.snap.updatedAt = Date(timeIntervalSince1970: Double(Int(now.timeIntervalSince1970)))
         }
@@ -125,7 +125,10 @@ actor MusicInMemoryGraph: MusicGraphStoring {
     }
 
     func resolve(_ id: MusicEntityID) async throws -> MusicEntityID? { live(id) }
-    func entity(_ id: MusicEntityID) async throws -> MusicEntitySnapshot? { rows[id]?.snap }
+    func entity(_ id: MusicEntityID) async throws -> MusicEntitySnapshot? {
+        guard let snap = rows[id]?.snap, MusicPersonNameGuard.isShowable(kind: snap.kind, name: snap.name) else { return nil }   // same rule as the SQLite store
+        return snap
+    }
     func externalIDs(of id: MusicEntityID) async throws -> [ExternalID] {
         guard let l = live(id) else { return [] }
         return rows[l]!.ids.sorted { ($0.scheme.rawValue, $0.value) < ($1.scheme.rawValue, $1.value) }
@@ -178,7 +181,14 @@ actor MusicInMemoryGraph: MusicGraphStoring {
                 var attrs = rec.attributes; for (k, v) in d.attributes.values { attrs[k] = v }
                 d.attributes = attrs; d.order = d.order ?? rec.order
                 d.level = CreditLevel(rawValue: min(d.level.rawValue, rec.level.rawValue)) ?? d.level
-                for fk in rec.factOrder { if d.facts[fk] == nil { d.factOrder.append(fk) }; d.facts[fk] = rec.facts[fk] }
+                for fk in rec.factOrder {
+                    guard let incoming = rec.facts[fk] else { continue }
+                    if let kept = d.facts[fk] {
+                        // Same source on both edges: a user override first, then the newer observation (the SQLite store does the same).
+                        if kept.userOverride != incoming.userOverride ? kept.userOverride : kept.retrievedAt >= incoming.retrievedAt { continue }
+                    } else { d.factOrder.append(fk) }
+                    d.facts[fk] = incoming
+                }
                 reaggregate(&d, nk.predicate, now)
                 edgeRecs[nk] = d
             } else { edgeRecs[nk] = rec }
@@ -300,7 +310,7 @@ actor MusicInMemoryGraph: MusicGraphStoring {
             return !tokens.isEmpty && tokens.allSatisfy { t in words.contains { $0.hasPrefix(t) } }
         }
         var hits: [MusicSearchHit] = []
-        for (id, r) in rows where r.snap.state == .live && (kinds.isEmpty || kinds.contains(id.kind)) {
+        for (id, r) in rows where r.snap.state == .live && (kinds.isEmpty || kinds.contains(id.kind)) && MusicPersonNameGuard.isShowable(kind: id.kind, name: r.snap.name) {
             let named = ([r.snap.name] + r.aliases.map(\.text)).joined(separator: " ")
             let latin = ([r.snap.nameLatin] + r.aliases.map(\.latin)).joined(separator: " ")
             guard matches(raw, in: named) || matches(lat, in: latin) else { continue }
@@ -367,6 +377,8 @@ actor MusicInMemoryGraph: MusicGraphStoring {
         k.graphRev = rev
         return k
     }
+
+    func graphRev() async throws -> Int { rev }
 
     func wipe() async throws { rows = [:]; edgeRecs = [:]; cache = [:]; rev = 0; seq = 0 }
 }

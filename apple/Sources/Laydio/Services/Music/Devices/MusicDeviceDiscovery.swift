@@ -9,6 +9,11 @@ struct MusicPeer: Identifiable, Hashable, Sendable {
     var id: String
     var name: String
     var endpoint: NWEndpoint
+    /// The protocol version the other device advertises, when it says.
+    var version: Int? = nil
+
+    /// False only when the device says it speaks another version: it is then not connected to at all (no fallback to an older protocol).
+    func speaks(_ version: Int) -> Bool { self.version.map { $0 == version } ?? true }
 }
 
 @MainActor @Observable
@@ -54,11 +59,17 @@ final class MusicDeviceDiscovery {
 
     private nonisolated static func peer(from r: NWBrowser.Result) -> MusicPeer? {
         guard case .service(let name, _, _, _) = r.endpoint else { return nil }
+        var txt: [String: String] = [:]
+        if case .bonjour(let record) = r.metadata { txt = record.dictionary }
+        return peer(name: name, txt: txt, endpoint: r.endpoint)
+    }
+
+    nonisolated static func peer(name: String, txt: [String: String], endpoint: NWEndpoint) -> MusicPeer? {
         // A Listen Together room shares the service type; it is shown on its own page, not as a device.
-        if case .bonjour(let flags) = r.metadata, flags["room"] == "1" { return nil }
+        if txt["room"] == "1" { return nil }
         var id = name
-        if case .bonjour(let txt) = r.metadata, let v = txt["id"], !v.isEmpty, v.count <= MusicRemoteLimits.maxName { id = v }
-        return MusicPeer(id: id, name: String(MusicRemoteSanitizer.text(name).prefix(MusicRemoteLimits.maxName)), endpoint: r.endpoint)
+        if let v = txt["id"], !v.isEmpty, v.count <= MusicRemoteLimits.maxName { id = v }
+        return MusicPeer(id: id, name: String(MusicRemoteSanitizer.text(name).prefix(MusicRemoteLimits.maxName)), endpoint: endpoint, version: txt["v"].flatMap { Int($0) })
     }
 
     private func apply(_ found: [MusicPeer]) {

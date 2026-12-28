@@ -156,6 +156,7 @@ enum MusicFilmRelatedReading {
         let ids = links.sorted { a, b in a.value.count != b.value.count ? a.value.count > b.value.count : a.key < b.key }.prefix(candidateCap).map(\.key)
         var snaps = MusicFilmSnapshots(store: store)
         var candidates: [MusicFilmCandidate] = []
+        await snaps.prefetch(ids)
         for id in ids {
             try Task.checkCancellation()
             guard let s = await snaps.get(id) else { continue }
@@ -171,7 +172,9 @@ enum MusicFilmRelatedReading {
         var out: [MusicFilmRelatedItem] = []
         var seen = Set<MusicEntityID>()
         for (p, n) in own.directors {
-            for e in try await filmsOf(person: p, predicate: .directedBy, excluding: film, store: store) where seen.insert(e.subject).inserted {
+            let theirs = try await filmsOf(person: p, predicate: .directedBy, excluding: film, store: store)
+            await snaps.prefetch(theirs.map(\.subject))
+            for e in theirs where seen.insert(e.subject).inserted {
                 try Task.checkCancellation()
                 guard let s = await snaps.get(e.subject) else { continue }
                 if MusicGraphText.latin(s.name) == MusicGraphText.latin(own.subject.name), s.year == own.subject.year { continue }
@@ -186,12 +189,15 @@ enum MusicFilmRelatedReading {
     static func soundtracks(of filmID: MusicEntityID, via: String?, store: any MusicGraphStoring, snaps: inout MusicFilmSnapshots, limit: Int) async throws -> [MusicFilmAlbumItem] {
         let edges = try await store.edges(of: filmID, predicate: .soundtrackOf, direction: .incoming, limit: 40).filter(MusicFilmSoundtrackRules.accepts)
         var out: [MusicFilmAlbumItem] = []
+        await snaps.prefetch([filmID] + edges.map(\.subject))
         let film = await snaps.get(filmID)
         let subjects = Set(edges.map(\.subject))
+        let releases = edges.map(\.subject).filter { $0.kind == .release }
+        let editions = (try? await store.edges(ofEach: releases, predicate: .editionOf, direction: .outgoing, limitEach: 4)) ?? [:]
         for e in edges where e.attributes.dubLanguage == nil {
             guard let a = await snaps.get(e.subject), a.kind == .album || a.kind == .release else { continue }
             // A release whose album group is also linked is the same music: the group shows once.
-            if a.kind == .release, let g = try? await store.edges(of: e.subject, predicate: .editionOf, direction: .outgoing, limit: 4).first?.object, subjects.contains(g) { continue }
+            if a.kind == .release, let g = editions[e.subject]?.first?.object, subjects.contains(g) { continue }
             out.append(MusicFilmAlbumItem(album: a.id, name: a.name, year: a.year, imageRef: a.imageRef, lang: a.lang, dubLanguage: nil, status: e.status, confidence: e.confidence,
                                           matchEvidence: [], via: via, film: filmID, filmName: film?.name))
             if out.count >= limit { break }
@@ -224,11 +230,14 @@ enum MusicFilmRelatedReading {
         var seen = mine
         for (p, n) in own.composers {
             for pred in [MusicPredicate.composedBy, .musicDirectedBy] {
-                for e in try await store.edges(of: p, predicate: pred, direction: .incoming, limit: readWindow).filter({ $0.subject.kind == .album || $0.subject.kind == .release }).prefix(60) {
+                let credited = try await store.edges(of: p, predicate: pred, direction: .incoming, limit: readWindow).filter({ $0.subject.kind == .album || $0.subject.kind == .release }).prefix(60)
+                await snaps.prefetch(credited.map(\.subject))
+                let editions = (try? await store.edges(ofEach: credited.map(\.subject).filter { $0.kind == .release }, predicate: .editionOf, direction: .outgoing, limitEach: 2)) ?? [:]
+                for e in credited {
                     try Task.checkCancellation()
                     guard !seen.contains(e.subject), let a = await snaps.get(e.subject) else { continue }
                     if e.subject.kind == .release,
-                       let g = try? await store.edges(of: e.subject, predicate: .editionOf, direction: .outgoing, limit: 2).first?.object, seen.contains(g) || out.contains(where: { $0.album == g }) { continue }
+                       let g = editions[e.subject]?.first?.object, seen.contains(g) || out.contains(where: { $0.album == g }) { continue }
                     seen.insert(e.subject)
                     out.append(MusicFilmAlbumItem(album: a.id, name: a.name, year: a.year, imageRef: a.imageRef, lang: a.lang, dubLanguage: nil, status: e.status, confidence: e.confidence,
                                                   matchEvidence: [], via: n, film: nil, filmName: nil))

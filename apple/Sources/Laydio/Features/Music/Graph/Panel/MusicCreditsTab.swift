@@ -8,8 +8,10 @@ import SwiftUI
 
 struct MusicCreditsTab: View {
     let hub: MusicHub
+    #if DEBUG
     /// Tests and the snapshot harness set this to show one known song entity instead of finding it from the playing track.
     nonisolated(unsafe) static var entityOverride: MusicEntityID?
+    #endif
     @State private var lease: MusicEntityLease?
     @State private var trackUID: String?
 
@@ -59,7 +61,11 @@ struct MusicCreditsTab: View {
         if trackUID != t.uid { lease?.release(); lease = nil; trackUID = nil }
         let runtime = MusicGraphRuntime.shared
         let id: MusicEntityID?
-        if let o = Self.entityOverride { id = o }
+        var forced: MusicEntityID?
+        #if DEBUG
+        forced = Self.entityOverride
+        #endif
+        if let o = forced { id = o }
         else if let known = try? await runtime.index.lookup(providerUID: t.uid, kind: .recording) { id = known }
         else { id = try? await runtime.index.mint(MusicGraphAdapters.plan(for: t)) }
         guard let id, !Task.isCancelled, current?.uid == t.uid else { return }

@@ -46,8 +46,22 @@ actor LocalLibraryStore {
     func ensureLoaded() {
         guard !loaded else { return }
         loaded = true
-        if let d = try? Data(contentsOf: foldersURL), let f = try? JSONDecoder().decode([LocalFolderRecord].self, from: d) { folders = f }
-        if let d = try? Data(contentsOf: indexURL), let i = try? JSONDecoder().decode(LocalLibraryIndex.self, from: d) { index = i }
+        if let d = try? Data(contentsOf: foldersURL) {
+            if let f = try? JSONDecoder().decode([LocalFolderRecord].self, from: d) { folders = f }
+            else {
+                // The list could not be read completely: keep the file as it was (it holds each folder's access bookmark) before any save replaces it.
+                LocalLossyDecoding.keepAside(foldersURL)
+                // One folder this build cannot read must not take the others with it.
+                if let lossy = LocalLossyDecoding.list(LocalFolderRecord.self, from: d) { folders = lossy.items }
+            }
+        }
+        if let d = try? Data(contentsOf: indexURL) {
+            if let i = try? JSONDecoder().decode(LocalLibraryIndex.self, from: d) { index = i }
+            else {
+                LocalLossyDecoding.keepAside(indexURL)
+                if let i = LocalLibraryIndex.recovering(from: d) { index = i }
+            }
+        }
         // The tag and album rules changed: forget every modification date so the next scan reads each file again (the rows stay until then).
         if index.scanVersion != LocalLibraryIndex.currentScanVersion {
             for n in index.entries.indices { index.entries[n].modified = .distantPast }
@@ -200,6 +214,7 @@ actor LocalLibraryStore {
 
     /// Removes the saved index and artwork but keeps the folder list.
     func forgetIndex() {
+        ensureLoaded()
         index = LocalLibraryIndex()
         try? FileManager.default.removeItem(at: artworkDirectory)
         for i in folders.indices { folders[i].lastScan = nil }
@@ -359,6 +374,7 @@ enum LocalScanner {
         }
         if let bytes {
             try? FileManager.default.createDirectory(at: artworkDirectory, withIntermediateDirectories: true)
+            MusicStorage.excludeFromBackup(artworkDirectory)
             try? bytes.write(to: dest, options: .atomic)
             entry.artworkFile = stem + ".img"
         }
@@ -415,20 +431,30 @@ final class LocalMediaFolders {
     #if os(macOS)
     /// Asks the person for a folder. Nothing is read until they choose one.
     func chooseAndAdd() {
+        guard let url = chooseFolder() else { return }
+        add(url)
+    }
+
+    /// The folder the person picked, or nil when they cancelled.
+    func chooseFolder() -> URL? {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true; panel.canChooseFiles = false; panel.allowsMultipleSelection = false
         panel.prompt = "Add Folder"; panel.message = "Choose a folder of music files."
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        add(url)
+        guard panel.runModal() == .OK else { return nil }
+        return panel.url
     }
     #endif
 
-    func add(_ url: URL) {
-        Task {
-            if await store.addFolder(url) == nil { note = "Could not keep access to that folder." } else { note = nil }
-            await refresh()
-            rescan()
-        }
+    func add(_ url: URL) { Task { _ = await addAndWait(url) } }
+
+    /// Adds the folder and answers once it is in the list: true when it was kept, false when access to it could not be kept.
+    @discardableResult
+    func addAndWait(_ url: URL) async -> Bool {
+        let kept = await store.addFolder(url) != nil
+        note = kept ? nil : "Could not keep access to that folder."
+        await refresh()
+        rescan()
+        return kept
     }
 
     func remove(_ id: String) {

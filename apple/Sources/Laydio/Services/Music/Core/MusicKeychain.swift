@@ -11,6 +11,11 @@ struct MusicKeychain: Sendable {
 
     func read(_ account: String) -> String? { (try? manager.load(ref: account))?.password }
 
+    /// Whether the item exists: true or false when the Keychain answered, nil when it could not be asked (locked, denied, damaged), which is not the same as gone.
+    func exists(_ account: String) -> Bool? {
+        do { return try manager.load(ref: account, migrating: false) != nil } catch { return nil }
+    }
+
     /// Saves the value, or removes the item when it is nil or empty. True when the Keychain accepted it.
     @discardableResult
     func write(_ account: String, _ value: String?) -> Bool {

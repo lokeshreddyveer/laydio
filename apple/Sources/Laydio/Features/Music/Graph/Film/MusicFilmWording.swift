@@ -11,6 +11,12 @@ enum MusicFilmWording {
         case .composer: Localized.string("Composer")
         case .cinematographer: Localized.string("Cinematographer")
         case .editor: Localized.string("Editor")
+        case .singer: Localized.string("Singer")
+        case .performer: Localized.string("Performer")
+        case .instrumentalist: Localized.string("Instrumentalist")
+        case .arranger: Localized.string("Arranger")
+        case .lyricist: Localized.string("Lyricist")
+        case .conductor: Localized.string("Conductor")
         default: r.rawValue.capitalized
         }
     }

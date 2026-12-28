@@ -11,6 +11,7 @@ actor MusicGraphStore: MusicGraphStoring {
     private let traversalBudget: Duration
     private var db: DatabaseManager?
     private(set) var isReadOnly = false
+    private var lastEviction = Date.distantPast
     /// How many times a corrupt file was set aside.
     private(set) var recoveries = 0
 
@@ -95,7 +96,17 @@ actor MusicGraphStore: MusicGraphStoring {
         let m = try manager()
         if isReadOnly { throw MusicGraphError.readOnly }
         do {
-            if unpinnedData, try m.read({ try MusicGraphReads.usedBytes($0) }) > limits.hardStopBytes { throw MusicGraphError.full }
+            if unpinnedData, try m.read({ try MusicGraphReads.usedBytes($0) }) > limits.hardStopBytes {
+                // Nothing else runs eviction, so a full store frees its own old rows (at most once a minute: a store of pinned data stays full).
+                let now = clock()
+                if now.timeIntervalSince(lastEviction) >= 60 {
+                    lastEviction = now
+                    let lim = limits
+                    let rep = try m.write { try MusicGraphEviction.run($0, limits: lim, now: now) }
+                    if rep.total > 0 { try m.maintenance { MusicGraphEviction.compact($0) } }
+                }
+                if try m.read({ try MusicGraphReads.usedBytes($0) }) > limits.hardStopBytes { throw MusicGraphError.full }
+            }
             return try m.write { c in
                 let r = try body(c)
                 try MusicGraphWrites.bumpRev(c)
@@ -109,8 +120,8 @@ actor MusicGraphStore: MusicGraphStoring {
 
     private func readPool() throws -> DatabaseManager { try manager() }
 
-    private static func read<T: Sendable>(_ m: DatabaseManager, _ body: @Sendable (Connection) throws -> T) async throws -> T {
-        try m.read(body)
+    private static func read<T: Sendable>(_ m: DatabaseManager, _ body: @escaping @Sendable (Connection) throws -> T) async throws -> T {
+        try await m.readAsync(body)
     }
 
     // MARK: entities
@@ -143,6 +154,23 @@ actor MusicGraphStore: MusicGraphStoring {
         // A person row whose "name" is a wiki template word or markup is not shown by any page.
         if let snap, !MusicPersonNameGuard.isShowable(kind: snap.kind, name: snap.name) { return nil }
         return snap
+    }
+
+    func liveEntities(_ ids: [MusicEntityID]) async throws -> [MusicEntityID: MusicEntitySnapshot] {
+        guard !ids.isEmpty else { return [:] }
+        let m = try readPool()
+        let asked = Array(Set(ids))
+        let found: [(MusicEntityID, MusicEntitySnapshot)] = try await Self.read(m) { c in
+            var rows: [(MusicEntityID, MusicEntitySnapshot)] = []
+            for id in asked {
+                let live = try MusicGraphReads.liveRID(c, id).flatMap { try MusicGraphReads.entityID(c, rid: $0) } ?? id
+                if let s = try MusicGraphReads.snapshot(c, id: live), s.state == .live { rows.append((id, s)) }
+            }
+            return rows
+        }
+        var out: [MusicEntityID: MusicEntitySnapshot] = [:]
+        for (id, s) in found where MusicPersonNameGuard.isShowable(kind: s.kind, name: s.name) { out[id] = s }
+        return out
     }
 
     func externalIDs(of id: MusicEntityID) async throws -> [ExternalID] {
@@ -188,6 +216,19 @@ actor MusicGraphStore: MusicGraphStoring {
             guard let rid = try MusicGraphReads.liveRID(c, id) else { return [] }
             return try MusicGraphReads.edges(c, rid: rid, predicate: predicate, direction: direction, limit: limit)
         }
+    }
+
+    func edges(ofEach ids: [MusicEntityID], predicate: MusicPredicate?, direction: MusicEdgeDirection, limitEach: Int) async throws -> [MusicEntityID: [MusicEdge]] {
+        guard !ids.isEmpty else { return [:] }
+        let m = try readPool()
+        let asked = Array(Set(ids))
+        let rows: [(MusicEntityID, [MusicEdge])] = try await Self.read(m) { c in
+            try asked.map { id in
+                guard let rid = try MusicGraphReads.liveRID(c, id) else { return (id, []) }
+                return (id, try MusicGraphReads.edges(c, rid: rid, predicate: predicate, direction: direction, limit: limitEach))
+            }
+        }
+        return Dictionary(uniqueKeysWithValues: rows)
     }
 
     /// The next page of a long list of edges (one read returns at most 500). The order is fixed (display order, confidence, then the edge's own id), so pages never overlap.
@@ -267,14 +308,15 @@ actor MusicGraphStore: MusicGraphStoring {
         return rep
     }
 
-    /// "Clear metadata cache": everything except user decisions, affinity and library-pinned entities.
+    /// "Clear metadata cache": everything except user decisions (and the entities they hang on), affinity and library-pinned entities.
     func clearCache() async throws {
         try write(false) { c in
             try c.exec("""
-                DELETE FROM fact; DELETE FROM cache_state; DELETE FROM work_item; DELETE FROM rec_cache; DELETE FROM source_health;
-                DELETE FROM edge;
-                DELETE FROM entity_fts WHERE rowid IN (SELECT rid FROM entity WHERE pinned = 0);
-                DELETE FROM entity WHERE pinned = 0 AND rid NOT IN (SELECT entity FROM affinity);
+                DELETE FROM fact WHERE override = 0 AND source <> 'user';
+                DELETE FROM edge WHERE rid NOT IN (SELECT edge FROM fact);
+                DELETE FROM cache_state; DELETE FROM work_item; DELETE FROM rec_cache; DELETE FROM source_health;
+                DELETE FROM entity_fts WHERE rowid IN (SELECT rid FROM entity WHERE (pinned = 0 AND rid NOT IN (SELECT entity FROM affinity) AND rid NOT IN (SELECT subject FROM edge) AND rid NOT IN (SELECT object FROM edge)) OR state = 1);
+                DELETE FROM entity WHERE pinned = 0 AND rid NOT IN (SELECT entity FROM affinity) AND rid NOT IN (SELECT subject FROM edge) AND rid NOT IN (SELECT object FROM edge);
                 DELETE FROM entity WHERE state = 1;
                 """)
         }

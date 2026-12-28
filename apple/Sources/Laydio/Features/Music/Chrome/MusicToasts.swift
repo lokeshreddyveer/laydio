@@ -25,14 +25,14 @@ final class MusicToasts {
 
     func show(_ text: String, kind: Kind = .info, actionTitle: String? = nil, action: (@MainActor () -> Void)? = nil) {
         guard let center else { return }
-        if kind != .error, MusicListeningModes.profile.quietToasts { return }
+        if kind != .error, action == nil, MusicListeningModes.profile.quietToasts { return }
         let symbol: String, k: Toast.Kind
         switch kind {
         case .info: symbol = "info.circle.fill"; k = .info
         case .success: symbol = "checkmark.circle.fill"; k = .success
         case .error: symbol = "exclamationmark.triangle.fill"; k = .error
         }
-        center.show(MusicFriendlyErrors.rewrite(text), symbol: symbol, kind: k, duration: Self.duration(hasAction: action != nil),
+        center.show(kind == .error ? MusicFriendlyErrors.rewrite(text) : text, symbol: symbol, kind: k, duration: Self.duration(hasAction: action != nil),
                     actionTitle: actionTitle, action: action)
     }
 

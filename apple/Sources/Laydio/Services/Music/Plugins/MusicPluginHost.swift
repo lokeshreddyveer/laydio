@@ -4,6 +4,12 @@ import JavaScriptCore
 // One JavaScriptCore context per plugin, confined to its own serial queue. A call goes in as (method, JSON array) and comes back as JSON, with a
 // timeout and cancellation. The script only sees what `PluginHostAPIs` hands it; JavaScriptCore itself has no file, process or network access.
 
+/// Lets exactly one of two racing paths (the load finishing, the wait running out) resume a continuation.
+private final class PreloadOnce: @unchecked Sendable {
+    private let lock = NSLock(); private var taken = false
+    func claim() -> Bool { lock.lock(); defer { lock.unlock() }; if taken { return false }; taken = true; return true }
+}
+
 /// A JSValue is not Sendable; it is only ever touched on the host's queue, so carrying it in a box is safe.
 private final class JSBox: @unchecked Sendable { let value: JSValue; init(_ v: JSValue) { value = v } }
 
@@ -29,6 +35,10 @@ final class MusicPluginHost: @unchecked Sendable {
     private var cancelledEarly = Set<Int>()
     private var nextID = 0
     private var retired = false
+    /// The call whose script is running on the queue right now, and the one that was still running when its time ran out. JavaScriptCore has no public way to stop
+    /// a loop that never ends, so a host in that state is marked stopped: it refuses further calls at once instead of queuing them behind a blocked queue.
+    private var runningID: Int?
+    private var stuckID: Int?
     private var lastErrorText: String?
 
     init(manifest: MusicPluginManifest, script: String, storageURL: URL, http: MusicHTTP? = nil, errorSink: (@Sendable (String) -> Void)? = nil) {
@@ -54,12 +64,14 @@ final class MusicPluginHost: @unchecked Sendable {
     func callRaw(_ method: String, argsJSON: String, timeout: TimeInterval = MusicPluginHost.defaultTimeout) async throws -> Data {
         guard Self.isValidMethodName(method) else { throw MusicError.plugin("bad method name") }
         if Task.isCancelled { throw MusicError.cancelled }
+        if isStopped { throw MusicError.plugin("this plugin was stopped because a call never finished; restart the app to run it again") }
         let id = takeID()
         do {
             return try await withTaskCancellationHandler {
                 try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Data, Error>) in
                     guard register(id, cont) else { return }
                     DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + timeout) { [weak self] in
+                        self?.stopIfStillRunning(id, method: method)   // first, so the caller of this call already sees a stopped host
                         self?.finish(id, .failure(MusicError.plugin("\(method) timed out after \(String(format: "%g", timeout)) seconds")), early: false)
                     }
                     queue.async { self.run(id, method, argsJSON) }
@@ -68,7 +80,7 @@ final class MusicPluginHost: @unchecked Sendable {
                 self.finish(id, .failure(MusicError.cancelled), early: true)
             }
         } catch {
-            if let e = error as? MusicError, case .plugin(let m) = e { noteError(m) }
+            if let e = error as? MusicError, case .plugin(let m) = e, !isStopped { noteError(m) }   // a stopped host keeps the reason it was stopped as its last error
             throw error
         }
     }
@@ -82,9 +94,20 @@ final class MusicPluginHost: @unchecked Sendable {
 
     /// Loads the script now (otherwise it loads on the first call) so a broken plugin shows its error at enable time.
     func preload() async throws {
-        try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
+        if isStopped { throw MusicError.plugin("this plugin was stopped because a call never finished; restart the app to run it again") }
+        let gate = PreloadOnce()
+        return try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
+            // A script whose top level never ends would hold the enable switch for ever: the wait has a limit too.
+            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + Self.defaultTimeout) { [weak self] in
+                guard gate.claim() else { return }
+                self?.lock.lock(); self?.stuckID = -1; self?.lock.unlock()
+                self?.noteError("the plugin did not finish loading and was stopped; restart the app to run it again")
+                cont.resume(throwing: MusicError.plugin("the plugin did not finish loading"))
+            }
             queue.async {
-                do { try self.ensureLoaded(); cont.resume() } catch { cont.resume(throwing: error) }
+                self.lock.lock(); self.runningID = -1; self.lock.unlock()
+                defer { self.lock.lock(); if self.runningID == -1 { self.runningID = nil }; if self.stuckID == -1 { self.stuckID = nil }; self.lock.unlock() }
+                do { try self.ensureLoaded(); if gate.claim() { cont.resume() } } catch { if gate.claim() { cont.resume(throwing: error) } }
             }
         }
     }
@@ -94,6 +117,17 @@ final class MusicPluginHost: @unchecked Sendable {
     static func isValidMethodName(_ s: String) -> Bool {
         guard let f = s.utf8.first, (f >= 65 && f <= 90) || (f >= 97 && f <= 122), s.utf8.count <= 64 else { return false }
         return s.utf8.allSatisfy { ($0 >= 65 && $0 <= 90) || ($0 >= 97 && $0 <= 122) || ($0 >= 48 && $0 <= 57) || $0 == 95 }
+    }
+    var isStopped: Bool { lock.lock(); defer { lock.unlock() }; return stuckID != nil }
+    /// The time ran out while this call's script was still executing on the queue: it is a loop that does not end. Everything waiting behind it is failed now.
+    private func stopIfStillRunning(_ id: Int, method: String) {
+        lock.lock()
+        guard runningID == id, stuckID == nil else { lock.unlock(); return }
+        stuckID = id
+        let all = pending.filter { $0.key != id }; pending = pending.filter { $0.key == id }
+        lock.unlock()
+        for (_, c) in all { c.resume(throwing: MusicError.plugin("this plugin was stopped because a call never finished")) }
+        noteError("\(method) never returned and the plugin was stopped; restart the app to run it again")
     }
     private func takeID() -> Int { lock.lock(); defer { lock.unlock() }; nextID += 1; return nextID }
     private func register(_ id: Int, _ c: CheckedContinuation<Data, Error>) -> Bool {
@@ -120,6 +154,8 @@ final class MusicPluginHost: @unchecked Sendable {
 
     private func run(_ id: Int, _ method: String, _ argsJSON: String) {
         guard isPending(id) else { return }
+        lock.lock(); runningID = id; lock.unlock()
+        defer { lock.lock(); if runningID == id { runningID = nil }; if stuckID == id { stuckID = nil }; lock.unlock() }   // a call that does return late frees the host again
         do { try ensureLoaded() } catch { finish(id, .failure(error), early: false); return }
         guard let invoker else { finish(id, .failure(MusicError.plugin("plugin is not loaded")), early: false); return }
         invoker.call(withArguments: [id, method, argsJSON])

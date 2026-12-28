@@ -6,6 +6,9 @@ final class MusicGraphRuntime: @unchecked Sendable {
     private let lock = NSLock()
     private var _store: MusicGraphStore?
     private var _index: MusicEntityIndex?
+    private var _wipes = 0
+    /// How many privacy wipes have started. A write that began before one and lands after it must not refill the graph.
+    var wipes: Int { lock.withLock { _wipes } }
 
     private var wipeHooks: [@Sendable () async -> Void] = []
 
@@ -37,7 +40,7 @@ final class MusicGraphRuntime: @unchecked Sendable {
 
     /// The privacy wipe (part of `MusicHub.wipeAll`): closes the database and deletes the Graph folder with its WAL and shm files. The next use starts empty.
     func wipe() async {
-        let hooks = lock.withLock { wipeHooks }
+        let hooks = lock.withLock { _wipes += 1; return wipeHooks }
         for h in hooks { await h() }
         let s = store
         try? await s.wipe()

@@ -11,7 +11,7 @@ enum MusicAlbumConnections {
 
     static func build(album id: MusicEntityID, store: any MusicGraphStoring, songUIDs: [String: MusicEntityID] = [:], localPlaylists: [LocalPlaylist] = [],
                       wording: MusicFillWording = .english) async -> MusicFillResult {
-        let r = MusicFillResolver(store: store, wording: wording)
+        var r = MusicFillResolver(store: store, wording: wording)
         let live = (try? await store.resolve(id)) ?? id
         guard let snap = try? await store.entity(live) else { return .empty }
         var shelves: [MusicFillShelf] = [], needs: [MusicEntityID] = []
@@ -22,9 +22,8 @@ enum MusicAlbumConnections {
         let out = (try? await store.edges(of: live, predicate: .editionOf, direction: .outgoing, limit: 8)) ?? []
         // The album concept a release is an edition of is the album itself, not another edition of it.
         let concepts = Set(out.map(\.object))
-        for g in out {
-            editions += ((try? await store.edges(of: g.object, predicate: .editionOf, direction: .incoming, limit: 40)) ?? []).map(\.subject)
-        }
+        let ofGroups = (try? await store.edges(ofEach: out.map(\.object), predicate: .editionOf, direction: .incoming, limitEach: 40)) ?? [:]
+        for g in out { editions += (ofGroups[g.object] ?? []).map(\.subject) }
         editions += ((try? await store.edges(of: live, predicate: .editionOf, direction: .incoming, limit: 40)) ?? []).map(\.subject)
         // Soundtrack releases MusicBrainz links as translated versions of this one (or that this one translates), each worded as what the link says.
         var versionLine: [MusicEntityID: String] = [:]
@@ -37,18 +36,28 @@ enum MusicAlbumConnections {
         }
         // The same film's soundtrack albums count as editions only when they are in ANOTHER language (a dub); the film's score album or a sequel's soundtrack is a different
         // album, found under "Related soundtracks".
-        for f in set.links(.film).prefix(2) {
-            for other in ((try? await store.edges(of: f.target, predicate: .soundtrackOf, direction: .incoming, limit: 20)) ?? []).map(\.subject) where other != live {
-                if let o = try? await store.entity(other), let l = o.lang, !l.isEmpty, l != snap.lang { editions.append(other) }
+        let films = set.links(.film).prefix(2).map(\.target)
+        let soundtracksOf = (try? await store.edges(ofEach: films, predicate: .soundtrackOf, direction: .incoming, limitEach: 20)) ?? [:]
+        let others = films.flatMap { (soundtracksOf[$0] ?? []).map(\.subject) }.filter { $0 != live }
+        let otherSnaps = (try? await store.liveEntities(others)) ?? [:]
+        for f in films {
+            for other in (soundtracksOf[f] ?? []).map(\.subject) where other != live {
+                let o: MusicEntitySnapshot? = otherSnaps.isEmpty ? (try? await store.entity(other)) : otherSnaps[other]
+                if let o, let l = o.lang, !l.isEmpty, l != snap.lang { editions.append(other) }
             }
         }
         func tiles(_ ids: [MusicEntityID], exclude: Set<MusicEntityID>, caption: ((MusicEntitySnapshot) -> String)? = nil) async -> [MusicFillTile] {
             var seen = exclude, out: [MusicFillTile] = []
+            r = await r.primed(ids)
             let hidden = Set(MusicAlbumPrefs.load().hidden)   // an edition the person hid is not offered here either
             for e in ids where !hidden.contains(e.rawValue) && seen.insert(e).inserted {
                 guard let (t, n) = await r.tile(e, kind: .album) else { continue }
                 var tile = t
-                if let c = caption, let s = try? await store.entity(t.entity) { tile.subtitle = c(s) }
+                if let c = caption {
+                    var named = r.known[t.entity]
+                    if named == nil { named = try? await store.entity(t.entity) }
+                    if let named { tile.subtitle = c(named) }
+                }
                 out.append(tile); if n { needs.append(t.entity) }
                 if out.count == limit { break }
             }

@@ -14,6 +14,15 @@ struct MusicWheelNode: Hashable, Sendable, Identifiable {
 }
 
 enum MusicRelationshipWheel {
+    /// Ring radius and node width for a wheel `side` points across with `count` nodes. The ring keeps every node inside the side, and nodes narrow
+    /// (down to `minNode`) when many share the ring, so a phone neither clips nor overlaps them.
+    static func geometry(side: CGFloat, count: Int, maxNode: CGFloat = 110, minNode: CGFloat = 64) -> (radius: CGFloat, nodeWidth: CGFloat) {
+        let widest = min(maxNode, side * 0.28)
+        let radius = max(side / 2 - widest / 2 - 6, 0)
+        let fit = 2 * .pi * radius / CGFloat(max(count, 1)) * 0.95
+        return (radius, max(minNode, min(widest, fit)))
+    }
+
     /// Clockwise from the top, the order of the owner's diagram.
     static let order: [MusicWheelNode.Kind] = [.composer, .lyricist, .producer, .musicians, .film, .singer]
 

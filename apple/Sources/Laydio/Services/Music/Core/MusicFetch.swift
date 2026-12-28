@@ -36,6 +36,7 @@ actor MusicFetch {
     private let clock: @Sendable () -> Date
     private let sleep: @Sendable (Duration) async -> Void
     private var inflight: [String: Task<Data, Error>] = [:]
+    private var epoch = 0
     private var refreshing = Set<String>()
     private(set) var requests = 0
 
@@ -69,20 +70,22 @@ actor MusicFetch {
 
     /// Forgets saved answers whose key starts with `prefix` (a source was switched off, an account changed).
     func forget(prefix: String) async { await store.remove(prefix: prefix) }
-    func wipe() async { inflight.values.forEach { $0.cancel() }; inflight = [:]; await store.wipe() }
+    func wipe() async { epoch &+= 1; inflight.values.forEach { $0.cancel() }; inflight = [:]; await store.wipe() }
 
     // MARK: one request per key
 
     private func shared<T: Codable & Sendable>(_ key: String, policy: Policy, keep: @escaping @Sendable (T) -> Bool, fetch: @escaping @Sendable () async throws -> T) async throws -> Data {
         if let running = inflight[key] { return try await running.value }
         requests += 1
+        let started = epoch   // an answer that lands after a wipe is not saved
         let task = Task<Data, Error> { [store, sleep] in
+            let storeStarted = await store.wipes   // read inside the task: an await before `inflight` is set would let a second ask start its own request
             var attempt = 0
             while true {
                 do {
                     let value = try await fetch()
                     let data = try JSONEncoder().encode(value)
-                    if keep(value) { await store.put(key, data: data) }
+                    if keep(value), epoch == started { await store.put(key, data: data, unlessWipedSince: storeStarted) }
                     return data
                 } catch {
                     if Task.isCancelled || attempt >= policy.retries || !Self.isTransient(error) { throw error }

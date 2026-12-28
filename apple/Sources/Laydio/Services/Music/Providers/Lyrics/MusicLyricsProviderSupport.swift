@@ -46,14 +46,14 @@ enum MusicLyricsIO {
     static func isNotModified(_ e: Error) -> Bool { (e as? MusicError) == .network("HTTP 304") }
 
     static func seconds(_ any: Any?) -> Double? {
-        if let n = any as? NSNumber { return n.doubleValue }
-        if let s = any as? String { return Double(s) }
-        return nil
+        let d: Double?
+        if let n = any as? NSNumber { d = n.doubleValue } else if let s = any as? String { d = Double(s) } else { d = nil }
+        return d.flatMap { $0.isFinite && abs($0) < 1e9 ? $0 : nil }
     }
 
     static func int64(_ any: Any?) -> Int64? {
-        if let n = any as? NSNumber { return n.int64Value }
-        if let s = any as? String { return Int64(s) ?? Double(s).map { Int64($0) } }
+        if let n = any as? NSNumber { return MusicTime.clampedMs(n.doubleValue) }
+        if let s = any as? String { return Int64(s).flatMap { abs($0) < 1_000_000_000_000 ? $0 : nil } ?? Double(s).flatMap { MusicTime.clampedMs($0) } }
         return nil
     }
 

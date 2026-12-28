@@ -14,7 +14,7 @@ struct MusicFavoriteArtistsShelf: View {
         VStack(spacing: 0) {
             Color.clear.frame(height: 0)
             if !people.isEmpty {
-                MusicShelf(title: Localized.string("Favorite artists"), subtitle: Localized.string("The artists you marked with a heart. Kept on this Mac.")) {
+                MusicShelf(title: Localized.string("Favorite artists"), subtitle: Localized.string(MusicPlatform.isMobile ? "The artists you marked with a heart. Kept on this device." : "The artists you marked with a heart. Kept on this Mac.")) {
                     ForEach(people, id: \.id) { s in
                         MusicGraphPersonCard(name: s.name, imageRef: s.imageRef, width: MusicGraphCardWidth.width(for: layoutClass), entity: s.id) { hub.open(s.id) }
                     }

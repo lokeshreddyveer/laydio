@@ -36,7 +36,8 @@ final class MusicPagedList<T: Sendable> {
             guard g == generation else { return }
             items = p.items; next = p.next; state = .loaded
         } catch {
-            guard g == generation, !Self.isCancel(error) else { return }
+            guard g == generation else { return }
+            if Self.isCancel(error) { state = .idle; return }
             state = .failed(describe(error))
         }
     }

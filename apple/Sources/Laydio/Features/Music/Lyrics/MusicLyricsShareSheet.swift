@@ -80,7 +80,7 @@ struct MusicLyricsShareSheet: View {
                     .scaleEffect(300 / MusicLyricsShareCard.Measure.width, anchor: .topLeading)
                     .frame(width: 300, height: 300 / MusicLyricsShareCard.Measure.width * MusicLyricsShareCard.cardHeight(rowCount: card.rows.count))
                     .accessibilityLabel("Preview of the lyrics card")
-                Text(verbatim: "\(card.characterCount) of \(MusicLyricsShareCard.characterBudget) characters").font(Typography.caption).foregroundStyle(ColorTokens.textSecondary)
+                Text(verbatim: Localized.string("%1$d of %2$d characters", card.characterCount, MusicLyricsShareCard.characterBudget)).font(Typography.caption).foregroundStyle(ColorTokens.textSecondary)
                 Toggle("Story layout", isOn: $story).accessibilityLabel("Use the story layout").atlas("control.music.lyricsUseTheStoryLayout")
                 Toggle("Show the app name", isOn: $showLogo).accessibilityLabel("Show the app name on the card").atlas("control.music.lyricsShowTheAppNameOnThe")
                 HStack {

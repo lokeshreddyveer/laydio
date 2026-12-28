@@ -7,7 +7,7 @@ import Foundation
 enum MusicHomeSignalLoader {
     private static var releasesCache: (key: String, at: Date, albums: [MusicAlbum])?
     /// Related artists and their songs, kept per seed artist, so a page that picks other seed artists each visit does not fetch the same ones again.
-    private static var adjacentByArtist: [String: (at: Date, items: [HomeItem], source: String)] = [:]
+    private static var adjacentByArtist: [String: (at: Date, items: [HomeItem], source: String)] = [:] { didSet { if adjacentByArtist.count > 200, let oldest = adjacentByArtist.min(by: { $0.value.at < $1.value.at })?.key { adjacentByArtist[oldest] = nil } } }
     static let releasesLifetime: TimeInterval = 12 * 3600
     static let adjacentLifetime: TimeInterval = 6 * 3600
     static let searchLifetime: TimeInterval = 20 * 60

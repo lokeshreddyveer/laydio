@@ -509,3 +509,20 @@ struct MusicCombinePreset: Equatable, Sendable, Identifiable {
         return p
     }
 }
+
+
+/// Builds a person's catalog once for each view data it is asked about, so the several places of a page that need it in one pass share one build.
+final class MusicArtistCatalogCache {
+    private var last: (data: MusicPersonViewData, catalog: MusicArtistCatalog)?
+    /// How many times a catalog was actually built (tests).
+    private(set) var builds = 0
+
+    func catalog(for data: MusicPersonViewData?) -> MusicArtistCatalog? {
+        guard let data else { return nil }
+        if let last, last.data == data { return last.catalog }
+        let built = MusicArtistCatalog.build(data)
+        builds += 1
+        last = (data, built)
+        return built
+    }
+}

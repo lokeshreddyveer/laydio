@@ -1,8 +1,8 @@
-fpcalc, from Chromaprint 1.6.2 (https://acoustid.org/chromaprint)
+Chromaprint 1.6.2 (https://acoustid.org/chromaprint)
 
-Laydio includes Chromaprint 1.6.2 (unmodified source, vendored in Sources/CChromaprint with its LICENSE.md, using Apple's vDSP for the FFT) to make the fingerprint inside the app. Only if a file cannot be read that way does it run fpcalc, a separate program, to turn the first two minutes of a song you choose into a short acoustic fingerprint. The fingerprint and the
-song's length (never the audio) are then sent to AcoustID to recognise the recording.
+Laydio for Mac, iPhone and iPad contains Chromaprint 1.6.2 (unmodified source, kept in Sources/CChromaprint with its LICENSE.md, using Apple's vDSP for the FFT). The library is linked into the app. It turns the first two minutes of a song you choose into a short acoustic fingerprint. The fingerprint and the song's length (never the audio) are then sent to AcoustID to recognise the recording. If a file cannot be read that way, Laydio can instead run fpcalc, a separate program, which you can replace with any build of fpcalc you install in Settings.
 
-Chromaprint's own code is MIT licensed. It includes parts of FFmpeg under the GNU Lesser General Public License 2.1, so as a whole it is LGPL 2.1.
-The source of Chromaprint is available at https://github.com/acoustid/chromaprint. fpcalc is not modified, is not linked into Laydio, and can be replaced
-by any build of fpcalc that you install: Laydio looks for the one you choose in Settings first.
+Chromaprint's own code is MIT licensed. It includes parts of FFmpeg under the GNU Lesser General Public License 2.1, so as a whole it is LGPL 2.1. The library and its use in Laydio are covered by that licence; a copy is in THIRD_PARTY_NOTICES.txt in this folder.
+The source of Chromaprint is available at https://github.com/acoustid/chromaprint.
+
+Written offer (LGPL 2.1, section 6c): for at least three years after you received this copy, you may ask for the Chromaprint source as used in this version and for the object files and link commands of Laydio's own code needed to relink it with a modified Chromaprint, for no more than the cost of delivery. Write to contact@reddyapps.app with the version number shown in the app. See THIRD_PARTY_NOTICES.txt, Part 2.1.

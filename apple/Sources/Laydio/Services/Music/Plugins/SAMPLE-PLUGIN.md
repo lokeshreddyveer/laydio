@@ -1,8 +1,8 @@
-# StreamSetu music plugins (API version 1)
+# Laydio music plugins (API version 1)
 
 A plugin adds a music source (search and browse, audio, lyrics or scrobbling) without a new app release. It is a small JavaScript file plus a manifest. It runs in a sandbox inside the app, and it can only do what its manifest asks for and the person approved.
 
-**Format.** This is StreamSetu's own plugin format: plugins written for other apps cannot be loaded as they are. The methods follow a metadata / audio / lyrics / scrobble split, so a plugin written for another app has to be rewritten in JavaScript against this document.
+**Format.** This is Laydio's own plugin format: plugins written for other apps cannot be loaded as they are. The methods follow a metadata / audio / lyrics / scrobble split, so a plugin written for another app has to be rewritten in JavaScript against this document.
 
 ## Package
 
@@ -68,7 +68,7 @@ User        { id, username, displayName?, thumbnails?, externalURL? }
 Genre       { id, name, thumbnails? }
 BrowseItem  one of Track / Album / Artist / Playlist plus "type": "track" | "album" | "artist" | "playlist"
 Section     { id, title, items: [BrowseItem] }
-Stream      { url, codec, container, proto?: "progressive"|"hls"|"dash", bitrate?, sampleRate?, headers?: {name: value},
+Stream      { url, codec, container, proto?: "progressive"|"hls", bitrate?, sampleRate?, headers?: {name: value},
               expiresAt?: <unix seconds> }
 AudioSource { id, title, artist?, album?, durationMs?, thumbnails?, externalURL?, confidence: 0..1, streams?: [Stream] }
 Lyrics      { synced?: [{ timeMs, text }], plain?, sourceName? }

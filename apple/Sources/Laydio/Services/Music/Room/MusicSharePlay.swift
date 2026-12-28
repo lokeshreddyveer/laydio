@@ -20,9 +20,16 @@ struct MusicSharePlayState: Codable, Sendable {
     static func trimmed(_ s: MusicQueue.Snapshot) -> MusicQueue.Snapshot {
         var s = s
         let start = max(0, s.index ?? 0)
-        s.tracks = Array(s.tracks.dropFirst(start).prefix(maxTracks)).map { t in var t = t; t.thumbnails = []; t.creditBundle = nil; t.album?.thumbnails = []; return t }
+        func lean(_ t: MusicTrack) -> MusicTrack { var t = t; t.thumbnails = []; t.creditBundle = nil; t.album?.thumbnails = []; return t }
+        // The live queue keeps its songs in `rows`; `tracks` is only filled by files an older build wrote.
+        if let rows = s.rows, !rows.isEmpty {
+            s.rows = Array(rows.dropFirst(start).prefix(maxTracks)).map { r in var r = r; r.track = lean(r.track); return r }
+        } else {
+            s.tracks = Array(s.tracks.dropFirst(start).prefix(maxTracks)).map(lean)
+            s.rows = nil
+        }
         s.index = 0
-        s.rows = nil; s.preShuffle = nil; s.autoIndices = nil
+        s.preShuffle = nil; s.autoIndices = nil
         return s
     }
 

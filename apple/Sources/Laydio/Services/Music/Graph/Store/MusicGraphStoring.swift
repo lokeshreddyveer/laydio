@@ -98,6 +98,9 @@ protocol MusicGraphStoring: Sendable {
     /// Follows tombstone redirects to the live entity; nil when the id is unknown.
     func resolve(_ id: MusicEntityID) async throws -> MusicEntityID?
     func entity(_ id: MusicEntityID) async throws -> MusicEntitySnapshot?
+    /// Many entities in one read: each id is followed to its live entity, and what is not live (or not showable) is left out. The result is keyed by
+    /// the id that was asked for. The same answer as `resolve` then `entity` for every id, in one round trip instead of two per id.
+    func liveEntities(_ ids: [MusicEntityID]) async throws -> [MusicEntityID: MusicEntitySnapshot]
     func externalIDs(of id: MusicEntityID) async throws -> [ExternalID]
     func aliases(of id: MusicEntityID) async throws -> [NameAlias]
     /// Marks an entity as referenced by the library (or not). Pinned entities are never evicted.
@@ -111,6 +114,8 @@ protocol MusicGraphStoring: Sendable {
     func addEdges(_ claims: [MusicEdgeClaim]) async throws -> [MusicEdge]
     /// `limit` is capped at 500. Retracted edges are left out. Ordered by display order, then confidence.
     func edges(of id: MusicEntityID, predicate: MusicPredicate?, direction: MusicEdgeDirection, limit: Int) async throws -> [MusicEdge]
+    /// The same as `edges(of:predicate:direction:limit:)` for many entities in one read; an unknown id has an empty list.
+    func edges(ofEach ids: [MusicEntityID], predicate: MusicPredicate?, direction: MusicEdgeDirection, limitEach: Int) async throws -> [MusicEntityID: [MusicEdge]]
     /// The page after the first `offset` edges of the same ordered list. A store that cannot page answers the first page only (the default) and nothing after it.
     func edges(of id: MusicEntityID, predicate: MusicPredicate?, direction: MusicEdgeDirection, limit: Int, offset: Int) async throws -> [MusicEdge]
     func edge(_ key: MusicEdgeKey) async throws -> MusicEdge?
@@ -131,11 +136,26 @@ protocol MusicGraphStoring: Sendable {
     /// Bounded walk in both directions: depth up to 2, 40 edges per node, 400 nodes, 40 ms.
     func neighbours(of id: MusicEntityID, depth: Int, fanOut: Int) async throws -> MusicNeighbourhood
     func counts() async throws -> MusicGraphCounts
+    /// The write counter: one step per write, so equal values mean the graph did not change in between.
+    func graphRev() async throws -> Int
     /// Deletes everything.
     func wipe() async throws
 }
 
 extension MusicGraphStoring {
+    func liveEntities(_ ids: [MusicEntityID]) async throws -> [MusicEntityID: MusicEntitySnapshot] {
+        var out: [MusicEntityID: MusicEntitySnapshot] = [:]
+        for id in ids where out[id] == nil {
+            let live = try await resolve(id) ?? id
+            if let s = try await entity(live), s.state == .live { out[id] = s }
+        }
+        return out
+    }
+    func edges(ofEach ids: [MusicEntityID], predicate: MusicPredicate?, direction: MusicEdgeDirection, limitEach: Int) async throws -> [MusicEntityID: [MusicEdge]] {
+        var out: [MusicEntityID: [MusicEdge]] = [:]
+        for id in ids where out[id] == nil { out[id] = try await edges(of: id, predicate: predicate, direction: direction, limit: limitEach) }
+        return out
+    }
     func edges(of id: MusicEntityID, predicate: MusicPredicate?, direction: MusicEdgeDirection, limit: Int, offset: Int) async throws -> [MusicEdge] {
         offset == 0 ? try await edges(of: id, predicate: predicate, direction: direction, limit: limit) : []
     }
@@ -153,4 +173,8 @@ extension MusicGraphStoring {
     func setCacheState(entity: MusicEntityID, facet: String, source: MusicSourceID, outcome: MusicCacheState.Outcome, ttl: TimeInterval) async throws {
         try await setCacheState(entity: entity, facet: facet, source: source, outcome: outcome, ttl: ttl, etag: nil, matcherVersion: nil)
     }
+}
+
+extension MusicGraphStoring {
+    func graphRev() async throws -> Int { try await counts().graphRev }
 }

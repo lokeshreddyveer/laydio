@@ -32,7 +32,7 @@ struct MusicAccountMenu: View {
                     Divider()
                 }
                 ForEach(others) { acct in
-                    Button { switchTo(acct) } label: { Text(verbatim: "Switch to \(acct.name)") }.atlas("control.music.accountsSwitchTo")
+                    Button { switchTo(acct) } label: { Text(verbatim: Localized.string("Switch to %@", acct.name)) }.atlas("control.music.accountsSwitchTo")
                 }
                 if !others.isEmpty { Divider() }
                 if manager.active == nil {
@@ -53,8 +53,8 @@ struct MusicAccountMenu: View {
             .laydioBorderlessMenu()
             .modifier(AccountMenuSizing(compact: compact))
             .help(manager.active?.name ?? "Sign in")
-            .accessibilityLabel(manager.active.map { "YouTube Music account, \($0.name)" } ?? "YouTube Music account, not signed in")
-            .atlas("control.music.accountsChooseAChannel")
+            .accessibilityLabel(manager.active.map { Localized.string("YouTube Music account, %@", $0.name) } ?? Localized.string("YouTube Music account, not signed in"))
+            .atlas("control.music.accountsMenu")
             // The two dialogs this menu raises are presented by the Music shell (`MusicSidebarDialogsHost`): the open sidebar of auto-hide goes away with its views.
         }
 

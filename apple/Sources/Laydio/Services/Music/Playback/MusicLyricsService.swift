@@ -228,6 +228,14 @@ actor MusicLyricsDiskStore {
         return Self.decode(data, fileDate: date)
     }
 
+    /// A local file was renamed: its lyrics file (pinned or edited lyrics, the offset) is kept under the new id. Nothing is replaced that already exists there.
+    func move(from old: String, to new: String) {
+        let a = Self.fileURL(directory, key: old), b = Self.fileURL(directory, key: new)
+        let fm = FileManager.default
+        guard a != b, fm.fileExists(atPath: a.path) else { return }
+        if fm.fileExists(atPath: b.path) { try? fm.removeItem(at: a) } else { try? fm.moveItem(at: a, to: b) }
+    }
+
     /// Only a hit is shared through an alias; a miss never is.
     func readAlias(key: String) -> MusicLyricsCacheEntry? {
         guard let e = read(key: key), e.lyrics != nil, !e.legacy else { return nil }
@@ -398,6 +406,17 @@ final class MusicLyricsService {
 
     /// Per track, per source: what the picker shows. Missing means "not fetched".
     private(set) var sourceStates: [String: [String: MusicLyricsSourceState]] = [:]
+
+    /// Local files that were renamed: their saved lyrics follow them (old id to new id).
+    func follow(_ moves: [String: String]) async {
+        var carried = memory.filter { _ in false }
+        for (old, new) in MusicPendingMoves.dependencyOrder(moves) {
+            await store?.move(from: old, to: new)
+            if let e = memory.removeValue(forKey: old) { carried[new] = e }
+            loadStates[old] = nil; sourceStates[old] = nil
+        }
+        for (new, e) in carried where memory[new] == nil { memory[new] = e }
+    }
 
     /// Lyrics settings from the library; set by the hub. Changing the order, the switches or word-by-word clears the cache (pinned spared).
     private(set) var settings = MusicSettings()
@@ -575,6 +594,8 @@ final class MusicLyricsService {
 
     func clearCache(keepPinned: Bool) {
         prefetchTask?.cancel()
+        for (_, t) in offsetTasks { t.cancel() }
+        offsetTasks = [:]
         // A lookup that started with the old source order or switches must not store its answer as fresh.
         for (_, t) in inflight { t.cancel() }
         inflight = [:]

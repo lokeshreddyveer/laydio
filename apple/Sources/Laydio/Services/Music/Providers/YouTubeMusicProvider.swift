@@ -33,8 +33,8 @@ struct YouTubeMusicProvider: MusicMetadataProvider, MusicAudioProvider {
     /// VISIONOS first (direct URLs, whole file), then IOS_PRODUCER as the fallback. IOS_PRODUCER serves the whole song and, unlike VISIONOS,
     /// still plays when the anonymous visitor id could not be fetched (a launch-time network blip), so a guest keeps playing. Plain IOS and the
     /// Android VR identity answer but their links stop working after the first MiB — and this provider does not range-probe before use — so they
-    /// are deliberately left out here; the main engine keeps IOS behind its own whole-file probe. The identities track one shared table (an
-    /// override file can update it), not private copies years out of date, which a bot check would notice.
+    /// are deliberately left out here; the main engine keeps IOS behind its own whole-file probe. The identities come from one shared table
+    /// (`YTMClientTable.builtIn`), not private copies years out of date, which a bot check would notice.
     private static let playerClients: [PlayerClient] = {
         func client(_ id: YTMClientIdentity) -> PlayerClient {
             var extra: [String: String] = [:]

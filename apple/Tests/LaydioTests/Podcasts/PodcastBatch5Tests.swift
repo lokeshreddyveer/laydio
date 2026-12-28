@@ -20,7 +20,7 @@ import Foundation
     func stop() { playing = false }
 }
 
-private func defaults() -> UserDefaults { UserDefaults(suiteName: "podcast.b5.\(UUID())")! }
+private func defaults() -> UserDefaults { TestDefaults.make("podcast.b5.\(UUID())")! }
 private let show = PodcastSubscription(feedURL: URL(string: "https://feeds.example/serial.xml")!, title: "Serial Show", author: "Host", artwork: nil)
 private func ep(_ n: Int, url: String? = nil, season: Int? = nil, number: Int? = nil, day: Int? = nil) -> PodcastEpisode {
     PodcastEpisode(id: "guid-\(n)", title: "Episode \(n)", summary: "", audioURL: URL(string: url ?? "https://cdn.example/\(n).mp3")!,
@@ -195,6 +195,22 @@ private func ref(_ e: PodcastEpisode) -> PodcastEpisodeRef { PodcastEpisodeRef(e
     private final class Flag: @unchecked Sendable { private let lock = NSLock(); private var v = false
         var value: Bool { get { lock.lock(); defer { lock.unlock() }; return v } set { lock.lock(); v = newValue; lock.unlock() } } }
 
+    @Test func twoLongAddressesWithTheSameStartKeepSeparateDiskCopies() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("feeds-\(UUID())")
+        let clock = Clock()
+        let base = "https://feeds.example/" + String(repeating: "show/", count: 30)
+        let one = URL(string: base + "a.xml")!, two = URL(string: base + "b.xml")!
+        #expect(PodcastFeedStore.fileName(for: one) != PodcastFeedStore.fileName(for: two))
+        let rss = Self.rss
+        let store = PodcastFeedStore(directory: dir, now: { clock.now }) { _, _, _ in PodcastFeedResponse(data: Data(rss.utf8), status: 200, etag: nil) }
+        _ = try await store.feed(one)
+        let relaunched = PodcastFeedStore(directory: dir, now: { clock.now }) { _, _, _ in throw URLError(.notConnectedToInternet) }
+        let other = await relaunched.cached(two), own = await relaunched.cached(one)
+        #expect(other == nil)
+        #expect(own?.title == "Telugu Talk")
+        try? FileManager.default.removeItem(at: dir)
+    }
+
     @Test func storeSharesRequestsKeepsFreshFeedsAndRevalidates() async throws {
         let calls = Calls(), clock = Clock(), offline = Flag()
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("feeds-\(UUID())")
@@ -245,6 +261,75 @@ private func ref(_ e: PodcastEpisode) -> PodcastEpisodeRef { PodcastEpisodeRef(e
         #expect(!again.isSaved(r.itemID) && again.localFile(for: r.itemID) == nil)
         #expect(PodcastDownloads(directory: dir, download: fake).saved.isEmpty)
         try? FileManager.default.removeItem(at: dir)
+    }
+
+    @Test func anOldDownloadFinishingLateDoesNotSettleTheRestartedOne() async throws {
+        final class Gates: @unchecked Sendable {
+            private let lock = NSLock(); private var calls = 0
+            private var waiting: [Int: CheckedContinuation<Void, Never>] = [:]; private var opened = Set<Int>()
+            func enter() -> Int { lock.withLock { calls += 1; return calls } }
+            func wait(_ n: Int) async {
+                await withCheckedContinuation { c in
+                    lock.lock()
+                    if opened.contains(n) { lock.unlock(); c.resume() } else { waiting[n] = c; lock.unlock() }
+                }
+            }
+            func open(_ n: Int) { lock.lock(); opened.insert(n); let c = waiting.removeValue(forKey: n); lock.unlock(); c?.resume() }
+        }
+        let gates = Gates()
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("dl-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let fetch: @Sendable (URL, @escaping @Sendable (Int64, Int64?) -> Void) async throws -> URL = { _, _ in
+            let n = gates.enter()
+            await gates.wait(n)
+            let f = FileManager.default.temporaryDirectory.appendingPathComponent("src-\(UUID()).mp3")
+            try Data(repeating: 1, count: 10).write(to: f)
+            return f
+        }
+        let d = PodcastDownloads(directory: dir, download: fetch)
+        let r = ref(ep(7))
+        d.start(r)
+        try await Task.sleep(nanoseconds: 100_000_000)       // the first run is waiting on its gate
+        d.cancel(r.itemID)
+        d.start(r)                                            // restarted: a second run
+        try await Task.sleep(nanoseconds: 100_000_000)
+        gates.open(1)                                         // the cancelled run returns now
+        try await Task.sleep(nanoseconds: 150_000_000)
+        #expect(!d.isSaved(r.itemID), "the old run must not mark the new download done")
+        gates.open(2)
+        for _ in 0..<100 where !d.isSaved(r.itemID) { try await Task.sleep(nanoseconds: 10_000_000) }
+        #expect(d.isSaved(r.itemID))
+    }
+
+    @Test func anOldRunsLateProgressDoesNotMoveTheRestartedDownload() async throws {
+        final class Hold: @unchecked Sendable {
+            private let lock = NSLock(); private var calls = 0
+            private var reporters: [Int: @Sendable (Int64, Int64?) -> Void] = [:]
+            func enter(_ p: @escaping @Sendable (Int64, Int64?) -> Void) -> Int { lock.withLock { calls += 1; reporters[calls] = p; return calls } }
+            func report(_ n: Int, _ done: Int64) { let p = lock.withLock { reporters[n] }; p?(done, 100) }
+        }
+        let hold = Hold()
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("dl-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let fetch: @Sendable (URL, @escaping @Sendable (Int64, Int64?) -> Void) async throws -> URL = { _, progress in
+            _ = hold.enter(progress)
+            try await Task.sleep(nanoseconds: 5_000_000_000)
+            throw CancellationError()
+        }
+        let d = PodcastDownloads(directory: dir, download: fetch)
+        let r = ref(ep(9))
+        d.start(r)
+        try await Task.sleep(nanoseconds: 100_000_000)
+        d.cancel(r.itemID)
+        d.start(r)
+        try await Task.sleep(nanoseconds: 100_000_000)
+        hold.report(2, 10)                                    // the new run is at 10 %
+        try await Task.sleep(nanoseconds: 100_000_000)
+        hold.report(1, 90)                                    // the cancelled run reports late
+        try await Task.sleep(nanoseconds: 100_000_000)
+        guard case .downloading(let f)? = d.item(r.itemID)?.state else { Issue.record("not downloading"); return }
+        #expect(abs(f - 0.10) < 0.001)
+        d.cancel(r.itemID)
     }
 
     @Test func aFailedDownloadSaysSoAndCanBeRetried() async throws {
@@ -306,5 +391,15 @@ private func ref(_ e: PodcastEpisode) -> PodcastEpisodeRef { PodcastEpisodeRef(e
         paused = []
         o.claim(.podcasts, reason: .podcastPlay)
         #expect(Set(paused) == [.music, .liveRadio])
+    }
+}
+
+@Suite("Podcasts: after the last episode") @MainActor struct PodcastEndedTests {
+    @Test func theEngineGoesBackToTheStartSoPlayStartsTheEpisode() {
+        let (p, e, _) = player()
+        p.play(ref(ep(1)))
+        e.position = 3590
+        p.ended()
+        #expect(p.position == 0 && e.position == 0)
     }
 }

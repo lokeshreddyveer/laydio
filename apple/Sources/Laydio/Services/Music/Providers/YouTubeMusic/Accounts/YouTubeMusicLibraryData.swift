@@ -111,11 +111,14 @@ struct YouTubeMusicLibrary: Sendable {
     private func rows(_ browseID: String) async throws -> [MusicTrack] {
         try await signedIn()
         let first = try await browseRoot(browseID)
-        let toggles = YTMLibraryToggleParser.toggles(in: first.root)
+        var toggles = YTMLibraryToggleParser.toggles(in: first.root)
         let page = YTMPageParser.parsePlaylist(first.root, playlistID: browseID)
         var rows = page.rows
         if let token = page.continuation {
-            rows = try await provider.client.remainingPlaylistRows(firstRows: rows, token: token, total: page.playlist.trackCount, state: YTMPagingState())
+            // The later pages count as account requests too (a sign-out or account switch while they load must stop them), and their rows carry toggles of their own.
+            let bag = YTMToggleBag(), client = provider.client, count = page.playlist.trackCount, firstRows = rows
+            rows = try await sessionGuard.run { try await client.remainingPlaylistRows(firstRows: firstRows, token: token, total: count, state: YTMPagingState(), toggles: bag) }
+            toggles.merge(bag.all) { first, _ in first }
         }
         return YTMRowEnrichment.tracks(rows, toggles: toggles)
     }

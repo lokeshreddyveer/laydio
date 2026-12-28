@@ -91,7 +91,8 @@ struct ExploreCatalogueSection: View {
         Task {
             do {
                 let page = try await model.catalogueLoader(q, k)
-                guard t == token else { loading = false; return }
+                // The filter changed while this was loading and its own request was refused: ask again for what is chosen now.
+                guard t == token else { loading = false; load(more: false); return }
                 if k == .newReleases { newReleases = more ? newReleases + page.albums.filter { a in !newReleases.contains { $0.id == a.id } } : page.albums }
                 else if k == .albums {
                     albums = more ? albums + page.albums.filter { a in !albums.contains { $0.id == a.id } } : page.albums
@@ -99,7 +100,9 @@ struct ExploreCatalogueSection: View {
                 } else { songs = more ? songs + page.songs.filter { s in !songs.contains { $0.id == s.id } } : page.songs }
                 total = page.total; finished = page.albums.count + page.songs.count < ExploreCatalogue.pageSize || (k == .newReleases && newReleases.count >= page.total)
             } catch { if t == token { if k == .newReleases && !more { noNew = true; kind = .albums; loading = false; return }; if !more { albums = []; songs = []; artists = []; newReleases = []; if isTagOnly { nothing = true } }; failed = !more; finished = true } }
-            loading = false; loadedKey = t
+            loading = false
+            if t != token { load(more: false); return }
+            loadedKey = t
         }
     }
 

@@ -145,12 +145,13 @@ struct MusicSetupSheet: View {
                 summary
                 #if os(macOS)
                 extraRow("folder.badge.plus", Localized.string("Add a music folder"), folderCount > 0 ? Localized.plural(folderCount, one: "%@ folder added", other: "%@ folders added") : Localized.string("Play your own files. Nothing is uploaded."), action: Localized.string("Choose…")) {
-                    LocalMediaFolders.shared.chooseAndAdd()
+                    // Cancelling the panel changes nothing; a folder that was kept switches the source on once it is in the list.
+                    guard let url = LocalMediaFolders.shared.chooseFolder() else { return }
                     Task {
-                        try? await Task.sleep(for: .seconds(1))
+                        let kept = await LocalMediaFolders.shared.addAndWait(url)
                         folderCount = LocalMediaFolders.shared.folders.count
                         // A folder was added so its songs can be played: the Local files source is switched on with it (it is off in the default set).
-                        if folderCount > 0 { hub.registry.setEnabled(true, id: MusicSetupPresets.localFilesID, reason: .setup) }
+                        if kept { hub.registry.setEnabled(true, id: MusicSetupPresets.localFilesID, reason: .setup) }
                     }
                 }
                 #endif

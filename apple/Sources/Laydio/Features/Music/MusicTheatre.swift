@@ -65,6 +65,8 @@ struct MusicTheatreView: View {
     @State private var flash = false
     @State private var hasLyrics: Bool?
     @State private var enteredFullScreen = false
+    /// The window theatre mode made full screen, so leaving acts on that one even if another window is key by then.
+    @State private var fullScreenWindow = TheatreWindowBox()
     @State private var preferLyrics = true
     @Environment(\.laydioAccent) private var accent
 
@@ -91,6 +93,9 @@ struct MusicTheatreView: View {
             }
             .foregroundStyle(.white)
             .onContinuousHover { phase in if case .active = phase { wake() } }
+            // A key press brings the controls back for someone who is not using a pointer.
+            .focusable().focusEffectDisabled()
+            .onKeyPress { _ in wake(); return .ignored }
             .onAppear { wake(); enterFullScreen() }
             .onDisappear { calmTask?.cancel(); leaveFullScreen() }
             .task(id: player.current?.uid) {
@@ -152,12 +157,7 @@ struct MusicTheatreView: View {
         let locked = hub.room.controlsLocked
         let dur = player.listeningDuration > 0 ? player.listeningDuration : MusicVolumeCurve.listening(t.duration, tempo: player.tempo)
         return VStack(spacing: 8) {
-            HStack(spacing: 10) {
-                Text(verbatim: MusicTime.clock(player.listeningPosition)).font(Typography.timestamp).frame(width: 52, alignment: .trailing)
-                PodcastScrubber(fraction: MusicTime.fraction(position: player.listeningPosition, duration: dur), onChange: { player.seekListening(to: $0 * dur) })
-                    .frame(height: 14).accessibilityLabel("Seek").musicRoomLocked(locked)
-                Text(verbatim: MusicTime.remaining(position: player.listeningPosition, duration: dur)).font(Typography.timestamp).frame(width: 56, alignment: .leading)
-            }
+            MusicTheatreProgress(player: player, duration: dur, locked: locked)
             HStack(spacing: 24) {
                 Button { player.shuffle.toggle() } label: { Image(systemName: "shuffle").foregroundStyle(player.shuffle ? accent : .white) }.accessibilityLabel(Localized.string("Shuffle")).accessibilityValue(Localized.string(player.shuffle ? "On" : "Off")).atlas("control.music.theatreShuffle")
                 Button { player.previous() } label: { Image(systemName: "backward.end.fill") }.accessibilityLabel("Previous").atlas("control.music.theatrePrevious")
@@ -224,6 +224,7 @@ struct MusicTheatreView: View {
     private func enterFullScreen() {
         #if os(macOS)
         guard let w = NSApp.keyWindow, !w.styleMask.contains(.fullScreen) else { return }
+        fullScreenWindow.window = w
         w.toggleFullScreen(nil)
         enteredFullScreen = true
         #endif
@@ -232,7 +233,7 @@ struct MusicTheatreView: View {
     /// Leaves full screen only when theatre mode entered it.
     private func leaveFullScreen() {
         #if os(macOS)
-        guard enteredFullScreen, let w = NSApp.keyWindow, w.styleMask.contains(.fullScreen) else { return }
+        guard enteredFullScreen, let w = fullScreenWindow.window, w.styleMask.contains(.fullScreen) else { return }
         w.toggleFullScreen(nil)
         #endif
     }
@@ -249,6 +250,30 @@ private struct MusicTheatreUpNextHost<Card: View>: View {
         if MusicTheatreLayout.showsUpNext(position: player.position, duration: player.duration, queueColumn: queueColumn, repeatMode: player.repeatMode),
            let next = player.rows.dropFirst((player.index ?? -1) + 1).first ?? (player.repeatMode == .all ? player.rows.first : nil) {
             card(next.track).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing).padding(.bottom, 140).padding(.trailing, 24)
+        }
+    }
+}
+
+#if os(macOS)
+/// Holds the window weakly.
+final class TheatreWindowBox { weak var window: NSWindow? }
+#else
+final class TheatreWindowBox {}
+#endif
+
+/// The time and the seek bar of the theatre dock. It reads the playback position itself, so only this row redraws as the song plays, not the whole theatre.
+private struct MusicTheatreProgress: View {
+    let player: MusicPlayer
+    let duration: TimeInterval
+    let locked: Bool
+
+    var body: some View {
+        let dur = duration, position = player.listeningPosition
+        HStack(spacing: 10) {
+            Text(verbatim: MusicTime.clock(position)).font(Typography.timestamp).frame(width: 52, alignment: .trailing)
+            PodcastScrubber(fraction: MusicTime.fraction(position: position, duration: dur), onChange: { player.seekListening(to: $0 * dur) }, valueText: Localized.string("%1$@ of %2$@", MusicTime.clock(position), MusicTime.clock(dur)), step: dur > 0 ? 10 / dur : 0.05)
+                .frame(height: 14).accessibilityLabel("Seek").musicRoomLocked(locked)
+            Text(verbatim: MusicTime.remaining(position: position, duration: dur)).font(Typography.timestamp).frame(width: 56, alignment: .leading)
         }
     }
 }

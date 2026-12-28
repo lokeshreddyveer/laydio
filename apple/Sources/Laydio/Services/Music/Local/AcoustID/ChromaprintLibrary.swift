@@ -13,7 +13,9 @@ enum ChromaprintLibrary {
     enum Failure: Error, Equatable, Sendable { case unreadable, tooShort }
 
     static func fingerprint(_ url: URL) async throws -> (duration: Int, fingerprint: String) {
-        try await Task.detached(priority: .utility) { try make(url) }.value
+        // A detached task does not inherit the caller's cancellation, so it is passed on by hand.
+        let work = Task.detached(priority: .utility) { try make(url) }
+        return try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
     }
 
     private static func make(_ url: URL) throws -> (duration: Int, fingerprint: String) {

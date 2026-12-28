@@ -397,11 +397,17 @@ struct AddonTransport: Sendable {
             if let token, !token.isEmpty { h["Authorization"] = "Bearer " + token }
             return h
         }()
+        // A redirect is held to the same address rules as the first request, so a public addon cannot send the app (and its token) to a private-network address.
+        var client = http
+        if client.transport is URLSessionTransport {
+            let own = ownServer
+            client.transport = URLSessionTransport(allowRedirect: { AddonURLPolicy.violation($0, ownServer: own) == nil })
+        }
         var attempt = 0
         while true {
             await gate.wait(now: now, sleep: sleep)
             do {
-                let data = try await Self.withDeadline(callSeconds) { try await http.get(url, query: query, headers: headers) }
+                let data = try await Self.withDeadline(callSeconds) { [client] in try await client.get(url, query: query, headers: headers) }
                 if data.count > maxBytes { throw MusicError.network("reply too large") }
                 return data
             } catch MusicError.rateLimited(let after) {

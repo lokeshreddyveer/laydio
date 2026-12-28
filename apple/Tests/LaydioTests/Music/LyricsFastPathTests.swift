@@ -262,7 +262,7 @@ private struct FastCountingSource: MusicLyricsProvider {
 @MainActor
 @Suite struct LyricsPrefetchTests {
     private func service(delay: Double = 0) -> (MusicLyricsService, FastLocked<[String]>) {
-        let reg = MusicRegistry(defaults: UserDefaults(suiteName: "lyr.\(UUID().uuidString)")!)
+        let reg = MusicRegistry(defaults: TestDefaults.make("lyr.\(UUID().uuidString)")!)
         let asked = FastLocked<[String]>([])
         let p = FastCountingSource(asked: asked, delay: delay)
         reg.register(p)
@@ -286,7 +286,8 @@ private struct FastCountingSource: MusicLyricsProvider {
         s.trackStarted(queue[0], queue: queue, metered: false)
         await settle(s, queue[0])
         #expect(s.loadState(for: queue[0]).isTerminal)
-        try? await Task.sleep(nanoseconds: 1_200_000_000)
+        await waitFor { Set(asked.value).count >= 3 }
+        await waitFor(0.3) { Set(asked.value).count > 3 }   // a fourth look-up would show up here
         let ids = Set(asked.value)
         #expect(ids == ["t1", "t2", "t3"])
     }
@@ -306,7 +307,8 @@ private struct FastCountingSource: MusicLyricsProvider {
         s.schedulePrefetch([queue[1], queue[2]], after: nil, metered: false)
         try? await Task.sleep(nanoseconds: 200_000_000)
         s.schedulePrefetch([], after: nil, metered: false)
-        try? await Task.sleep(nanoseconds: 1_200_000_000)
+        await waitFor { Set(asked.value).contains("t2") }
+        await waitFor(0.8) { Set(asked.value).count > 1 }   // the cancelled one would have asked by now (its delay is 0.6 s)
         #expect(Set(asked.value) == ["t2"])
         #expect(s.loadState(for: queue[2]) == .idle)
     }
@@ -316,7 +318,7 @@ private struct FastCountingSource: MusicLyricsProvider {
         let queue = (1...3).map(track)
         s.trackStarted(queue[0], queue: queue, metered: false)
         await settle(s, queue[0])
-        try? await Task.sleep(nanoseconds: 1_200_000_000)
+        await waitFor { Set(asked.value).count >= 3 }
         let before = asked.value.count
         let found = await s.lyrics(for: queue[1])
         #expect(found != nil && asked.value.count == before)

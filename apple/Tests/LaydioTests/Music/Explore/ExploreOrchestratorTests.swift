@@ -29,6 +29,7 @@ private final class FakeFetcher: ExploreFetching, @unchecked Sendable {
     var peakConcurrency: Int { lock.withLock { peak } }
 }
 
+extension DisplayLanguageGroup {
 @Suite("Explore: asking the sources", .serialized)
 struct ExploreOrchestratorTests {
     private let apple = ITunesChartsDiscoveryProvider.id, spotify = ExploreCapabilityRegistry.spotifyEmbedID, jio = JioSaavnDiscoveryProvider.id
@@ -227,6 +228,7 @@ struct ExploreOrchestratorTests {
         let oldest = await cache.stored("k0"), newest = await cache.stored("k\(ExploreChartCache.limit + 19)")
         #expect(oldest == nil && newest != nil, "the oldest go first")
     }
+}
 }
 
 @Suite("Explore: what the page says")

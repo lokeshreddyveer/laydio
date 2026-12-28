@@ -147,7 +147,15 @@ struct MusicSongHeader: View {
                             atlas: "control.music.songPageLike") { page.toggleLike() }
                 .musicToggleHaptic(page.isLiked)
         } else if page.matchBase != nil {
-            MusicButton(title: Localized.string("Find a playable copy"), systemImage: "magnifyingglass", variant: .secondary, atlas: "control.music.songPageFindCopy") { page.loadSources() }
+            if page.sourcesState == .loading {
+                HStack(spacing: MusicSpace.xs) {
+                    ProgressView().controlSize(.small)
+                    Text(Localized.string("Looking for a playable copy…")).musicText(.secondary).foregroundStyle(ColorTokens.textTertiary)
+                }
+                .accessibilityElement(children: .combine)
+            } else {
+                MusicButton(title: Localized.string(page.sourcesSearched ? "Search again" : "Find a playable copy"), systemImage: "magnifyingglass", variant: .secondary, atlas: "control.music.songPageFindCopy") { page.loadSources() }
+            }
             if page.sourcesSearched, page.sourcesState == .loaded {
                 Text(Localized.string("No playable copy was found.")).musicText(.secondary).foregroundStyle(ColorTokens.textTertiary)
             }
@@ -203,49 +211,7 @@ enum MusicSongText {
     }
 }
 
-/// Wraps its children onto as many rows as the width needs, with the same gap both ways.
-struct MusicSongFlowLayout: Layout {
-    var spacing: CGFloat = MusicSpace.xxs
-
-    private func rows(_ subviews: Subviews, maxWidth: CGFloat) -> [[Int]] {
-        var out: [[Int]] = [[]]
-        var x: CGFloat = 0
-        for (i, s) in subviews.enumerated() {
-            let w = s.sizeThatFits(.unspecified).width
-            if x > 0, x + w > maxWidth { out.append([]); x = 0 }
-            out[out.count - 1].append(i); x += w + spacing
-        }
-        return out
-    }
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let maxW = proposal.width ?? .infinity
-        let r = rows(subviews, maxWidth: maxW.isFinite ? maxW : .greatestFiniteMagnitude)
-        var h: CGFloat = 0, w: CGFloat = 0
-        for row in r {
-            let sizes = row.map { subviews[$0].sizeThatFits(.unspecified) }
-            h += (sizes.map(\.height).max() ?? 0) + spacing
-            w = max(w, sizes.map(\.width).reduce(0, +) + spacing * CGFloat(max(0, sizes.count - 1)))
-        }
-        return CGSize(width: maxW.isFinite ? min(maxW, w) : w, height: max(0, h - spacing))
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        var y = bounds.minY
-        for row in rows(subviews, maxWidth: bounds.width) {
-            var x = bounds.minX
-            let rowH = row.map { subviews[$0].sizeThatFits(.unspecified).height }.max() ?? 0
-            for i in row {
-                let s = subviews[i].sizeThatFits(.unspecified)
-                subviews[i].place(at: CGPoint(x: x, y: y + (rowH - s.height) / 2), proposal: ProposedViewSize(s))
-                x += s.width + spacing
-            }
-            y += rowH + spacing
-        }
-    }
-}
-
 struct MusicSongFlow<Content: View>: View {
     @ViewBuilder var content: Content
-    var body: some View { MusicSongFlowLayout { content } }
+    var body: some View { MusicGraphFlowLayout(spacing: MusicSpace.xxs, centered: true) { content } }
 }

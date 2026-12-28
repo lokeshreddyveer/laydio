@@ -39,10 +39,27 @@ struct ContextMenuGapsTests {
         #expect(d.album.text == "Al" && !d.album.mixed)
         var edited = d
         edited.artist.text = "Same"
-        let p = edited.patch()
+        let p = edited.patch(against: d)
         #expect(p.artist == "Same")
-        #expect(p.title == "T")
+        #expect(p.title == nil, "a field the person did not touch is not saved")
+        #expect(p.album == nil)
+        #expect(d.patch(against: d).isEmpty, "saving without an edit changes nothing")
         #expect(d.patch().artist == nil)
+    }
+
+    @Test func aFieldTypedBackToItsOriginalValueIsNotAChange() {
+        let d = MusicMetadataDraft.initial([entry("1")])
+        var e = d
+        e.title.text = "Other"; e.title.text = d.title.text
+        #expect(e.patch(against: d).isEmpty)
+    }
+
+    @Test func aPhoneDoesNotOfferIdentifyBySound() {
+        let mac = MusicMenuLogic.trackItems(MusicTrackMenuContext(isLocal: true))
+        #expect(mac.contains(.identifyBySound))
+        let phone = MusicMenuLogic.trackItems(MusicTrackMenuContext(isLocal: true, canIdentifyBySound: false))
+        #expect(!phone.contains(.identifyBySound))
+        #expect(phone.contains(.editMetadata))
     }
 
     @Test func creditsGroupByRoleAndFallBackToTheArtists() {
@@ -279,6 +296,7 @@ struct CombineQueryRulesTests {
         #expect(MusicCombineRules.inDecade(1994, 1990) && !MusicCombineRules.inDecade(2000, 1990) && !MusicCombineRules.inDecade(nil, 1990))
         #expect(MusicCombineRules.sameLanguage("te", "te") && MusicCombineRules.sameLanguage("tel", "te") && MusicCombineRules.sameLanguage("Telugu", "te"))
         #expect(!MusicCombineRules.sameLanguage("hi", "te") && !MusicCombineRules.sameLanguage(nil, "te"))
+        #expect(!MusicCombineRules.sameLanguage("kok", "ko") && !MusicCombineRules.sameLanguage("ben", "be") && !MusicCombineRules.sameLanguage("kan", "ka"))
         #expect(MusicCombineRules.decades(from: [1994, 1999, 2003, 1971]) == [2000, 1990, 1970])
     }
 
@@ -424,6 +442,24 @@ struct LocalTagFileWriterTests {
         #expect(LocalTagFileWriter.numberPair(setting: 2, existing: nil) == "2")
     }
 
+    @Test func framesKeepTheirFlagBytesWhenATagIsRewritten() throws {
+        let lengthIndicator: [UInt8] = [0x00, 0x01]
+        let title = MusicID3LyricFrames.frame("TIT2", Data([0x03]) + Data("Old".utf8), version: 4)
+        let art = MusicID3LyricFrames.frame("APIC", Data([0, 0, 0, 4, 9, 8, 7, 6]), version: 4, flags: lengthIndicator)
+        let body = title + art
+        var old = Data("ID3".utf8)
+        old.append(contentsOf: [4, 0, 0]); old.append(contentsOf: MusicID3LyricFrames.syncsafe(body.count)); old += body
+
+        let edited = try #require(LocalTagFileWriter.replacingText(inTag: old, with: LocalEntryPatch(title: "New")))
+        let apic = try #require(MusicID3LyricFrames.frames(inTag: edited)).frames.first { $0.id == "APIC" }
+        #expect(apic?.flags == lengthIndicator)
+        #expect(apic?.payload == [0, 0, 0, 4, 9, 8, 7, 6])
+
+        let withLyrics = try #require(MusicID3LyricFrames.replacingLyrics(inTag: old, with: MusicLyrics(synced: [MusicLyricLine(timeMs: 1000, text: "la la")], sourceName: "S", providerID: "p")))
+        let apic2 = try #require(MusicID3LyricFrames.frames(inTag: withLyrics)).frames.first { $0.id == "APIC" }
+        #expect(apic2?.flags == lengthIndicator)
+    }
+
     @Test func aFileTagsRoundTripThroughDisk() async throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("tagtest-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -543,8 +579,15 @@ struct FieldDecisionStoreTests {
         store.record(id, d)
         #expect(store.decision(id, .language)?.winner == "te")
         #expect(store.decision(id, .releaseYear) == nil)
-        for i in 0..<(MusicFieldDecisionStore.capacity + 20) { store.record(MusicEntityID(kind: .recording, token: "T\(i)"), d) }
-        #expect(store.decision(id, .language) == nil || MusicFieldDecisionStore.capacity > 0)
+        // The oldest decisions go first: the first one is the oldest by date, so it is the one dropped when the cap is passed.
+        var oldest = d; oldest.decidedAt = Date(timeIntervalSince1970: 1)
+        store.record(id, oldest)
+        for i in 0..<(MusicFieldDecisionStore.capacity + 20) {
+            var newer = d; newer.decidedAt = Date(timeIntervalSince1970: Double(i + 2))
+            store.record(MusicEntityID(kind: .recording, token: "T\(i)"), newer)
+        }
+        #expect(store.decision(id, .language) == nil, "the oldest decision was dropped")
+        #expect(store.decision(MusicEntityID(kind: .recording, token: "T\(MusicFieldDecisionStore.capacity + 19)"), .language) != nil, "the newest is kept")
         store.clear()
         #expect(store.decision(id, .language) == nil)
     }
@@ -686,7 +729,7 @@ struct AcoustIDTests {
     }
 
     @Test func theToolIsFoundInOrderAndAbsenceIsReported() {
-        let defaults = UserDefaults(suiteName: "acoustid-test-\(UUID().uuidString)")!
+        let defaults = TestDefaults.make("acoustid-test-\(UUID().uuidString)")!
         defaults.set("/custom/fpcalc", forKey: ChromaprintTool.pathKey)
         #expect(ChromaprintTool.locate(fileExists: { $0 == "/custom/fpcalc" }, defaults: defaults) == "/custom/fpcalc")
         #expect(ChromaprintTool.locate(fileExists: { _ in false }, defaults: defaults) == nil)
@@ -1102,8 +1145,11 @@ struct AcoustIDLinkingTests {
         wire.failNetwork = true
         let keys = AcoustIDKeys(store: store)
         _ = keys.setApplicationKey("APPKEY123456"); _ = keys.setUserKey("USERKEY123456")
+        var thrown: Error?
         do { _ = try await AcoustIDClient(http: MusicHTTP(transport: LinkTransport(wire: wire)), keys: keys).lookup(fingerprint: "FP", duration: 1) }
-        catch { #expect(!String(describing: error).contains("KEY1")) }
+        catch { thrown = error }
+        #expect(thrown != nil, "a network failure must surface as an error")
+        #expect(thrown.map { !String(describing: $0).contains("KEY1") } == true)
     }
 
     @Test func linkStateRulesCoverEveryDocumentedState() {
@@ -1556,6 +1602,7 @@ struct LyricsStripTests {
     }
 }
 
+extension LibraryIdentityGroup {
 @Suite("Library derived lists and recently added")
 struct LibraryDerivedTests {
     private func track(_ id: String, album: String?, albumID: String = "al", artists: [(String, String)], provider: String = "p") -> MusicTrack {
@@ -1634,6 +1681,7 @@ struct LibraryDerivedTests {
         let album = MusicAlbum(id: "al", providerID: "p", title: "T")
         lib.toggleSave(album); #expect(lib.addedAt(.album, album.uid) != nil)
     }
+}
 }
 
 @Suite("Raga wiring")
@@ -1761,7 +1809,7 @@ struct MusicSetupTests {
 
 @Suite("Seek intervals and resume")
 struct SeekAndResumeTests {
-    private func defaults() -> UserDefaults { let d = UserDefaults(suiteName: "seek-\(UUID().uuidString)")!; return d }
+    private func defaults() -> UserDefaults { let d = TestDefaults.make("seek-\(UUID().uuidString)")!; return d }
 
     @Test func skipLengthsDefaultToTenSecondsAndOnlyOfferedValuesAreUsed() {
         let d = defaults()
@@ -1867,7 +1915,7 @@ struct RelatedAndVarietyTests {
     }
 
     @Test func theLastFewBecauseSongsAreRememberedNewestFirstAndCapped() {
-        let d = UserDefaults(suiteName: "because-\(UUID().uuidString)")!
+        let d = TestDefaults.make("because-\(UUID().uuidString)")!
         let s = (0..<5).map { MusicEntityID.provisional(kind: .recording, name: "Song \($0)") }
         for id in s { MusicHomeFeedModel.noteBecause(id, d) }
         #expect(MusicHomeFeedModel.recentBecause(d) == Set(s.suffix(3)))

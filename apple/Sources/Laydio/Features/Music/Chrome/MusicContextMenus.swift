@@ -24,6 +24,8 @@ struct MusicTrackMenuContext: Equatable, Sendable {
     var isCompactPlayerBar = false
     /// Offered where a song is a suggestion (Home, Radio, autoplay, search suggestions) and from every song row, so it can be undone from the same place.
     var canHideRecommendation = true
+    /// Identify by Sound needs the Mac app's connect sheet; a phone does not offer it.
+    var canIdentifyBySound = true
 }
 
 enum MusicTrackMenuItem: Equatable, Sendable {
@@ -54,7 +56,7 @@ enum MusicMenuLogic {
         out.append(.songInfo)
         if !c.linksOnly { out.append(.trackMarks); out.append(.visualizer) }
         if c.isLocal { out.append(.soundsLike); out.append(.convert); out.append(.lockFile) }
-        if c.isLocal { out.append(.editMetadata); out.append(.fillDetails); out.append(.identifyBySound) }
+        if c.isLocal { out.append(.editMetadata); out.append(.fillDetails); if c.canIdentifyBySound { out.append(.identifyBySound) } }
         if !c.linksOnly { out.append(.manageArtwork) }
         if !c.isLocal, !c.linksOnly { out.append(.download) }
         if c.canHideRecommendation, !c.linksOnly { out.append(.hideRecommendation) }
@@ -280,7 +282,7 @@ struct MusicTrackMenuContent: View {
             isRoomGuest: hub.player.isRoomGuest, hostRemoveLabel: hostRemove?.label,
             removableFromPlayingPlaylist: MusicMenuLogic.canRemoveFromPlayingPlaylist(queueFromPlaylist: fromPlaylist != nil, rowIsPlaylistRow: fromPlaylist != nil, playlistHolds: held),
             canRadio: hub.registry.provider(id: track.providerID) is any MusicMetadataProvider,
-            canRate: signedIn, canToggleLibrary: signedIn && track.libraryToggle != nil, inLibraryListView: inLibraryListView, isCompactPlayerBar: compactPlayerBar)
+            canRate: signedIn, canToggleLibrary: signedIn && track.libraryToggle != nil, inLibraryListView: inLibraryListView, isCompactPlayerBar: compactPlayerBar, canIdentifyBySound: !MusicPlatform.isMobile)
     }
 
     var body: some View {

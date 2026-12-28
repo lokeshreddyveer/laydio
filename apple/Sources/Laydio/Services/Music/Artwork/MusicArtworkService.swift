@@ -10,6 +10,8 @@ enum MusicArtworkPolicy {
     static func validate(_ address: String) -> URL? {
         guard let u = URL(string: address.trimmingCharacters(in: .whitespacesAndNewlines)), let scheme = u.scheme?.lowercased() else { return nil }
         if scheme == "file" { return u.isFileURL ? u : nil }
+        // One of the person's own servers: the address names it and holds no login; the request is signed when it is made.
+        if scheme == SubsonicCoverAddress.scheme { return SubsonicCoverAddress.parse(u) == nil ? nil : u }
         guard scheme == "https" || scheme == "http", let host = u.host, !host.isEmpty, !MusicNetworkPolicy.isPrivateHost(host) else { return nil }
         guard scheme == "http" else { return u }
         var c = URLComponents(url: u, resolvingAgainstBaseURL: false)
@@ -32,6 +34,7 @@ actor MusicArtworkStore {
     nonisolated let memory: MusicArtworkMemory
     private var disk: MusicArtworkDisk
     private let http: MusicHTTP
+    private let signCover: @Sendable (URL) -> URL?
     private let now: @Sendable () -> Date
     private let timeout: TimeInterval
     private let maxDownload: Int
@@ -40,10 +43,13 @@ actor MusicArtworkStore {
     private var failures: [String: Date] = [:]
 
     init(directory: URL, http: MusicHTTP = MusicHTTP(), diskCapBytes: Int = MusicArtworkStore.defaultDiskCap, memoryCostLimit: Int = 64 * 1024 * 1024,
-         timeout: TimeInterval = 15, maxDownloadBytes: Int = 10 * 1024 * 1024, negativeTTL: TimeInterval = MusicArtworkStore.failureTTL, now: @escaping @Sendable () -> Date = { Date() }) {
+         timeout: TimeInterval = 15, maxDownloadBytes: Int = 10 * 1024 * 1024, negativeTTL: TimeInterval = MusicArtworkStore.failureTTL,
+         signCover: @escaping @Sendable (URL) -> URL? = { SubsonicServers.signedCover($0) }, now: @escaping @Sendable () -> Date = { Date() }) {
+        MusicStorage.ensureUnbacked(directory)   // pictures can always be fetched again, so they stay out of backups
         self.memory = MusicArtworkMemory(costLimit: memoryCostLimit)
         self.disk = MusicArtworkDisk(directory: directory, capBytes: diskCapBytes, now: now)
         self.http = http; self.now = now; self.timeout = timeout; self.maxDownload = maxDownloadBytes; self.negativeTTL = negativeTTL
+        self.signCover = signCover
     }
 
     /// The cover at the bucket for `pixels`, or nil when it is refused, missing, too big or undecodable. Concurrent calls for the same cover share one request.
@@ -113,7 +119,13 @@ actor MusicArtworkStore {
         return try Data(contentsOf: url)
     }
 
-    private func download(_ url: URL) async throws -> Data {
+    private func download(_ address: URL) async throws -> Data {
+        // A stored cover address of one of the person's servers is signed only now, for this one request.
+        let url: URL
+        if address.scheme?.lowercased() == SubsonicCoverAddress.scheme {
+            guard let signed = signCover(address) else { throw MusicArtworkError.undecodable }
+            url = signed
+        } else { url = address }
         let http = self.http, limit = maxDownload, seconds = timeout
         return try await withThrowingTaskGroup(of: Data.self) { group in
             group.addTask {

@@ -18,6 +18,7 @@ struct MusicClassicalPane: View {
     @State private var scanned = 0
     @State private var note: String?
     @State private var playing: String?
+    @State private var lookup: Task<Void, Never>?
     @State private var importTask: Task<Void, Never>?
     @Environment(\.laydioAccent) private var accent
 
@@ -37,12 +38,12 @@ struct MusicClassicalPane: View {
         .onChange(of: query) { _, _ in refresh() }
         .onChange(of: showTalas) { _, _ in refresh() }
         .onChange(of: tradition) { _, _ in refresh() }
-        .onDisappear { importTask?.cancel() }
+        .onDisappear { importTask?.cancel(); lookup?.cancel(); playing = nil }
     }
 
     private var emptyState: some View {
         VStack(alignment: .leading, spacing: MusicSpace.sm) {
-            Text(Localized.string("Classical ragas and talas come from the Saraga dataset of Carnatic and Hindustani recordings. It is not part of the app. Download it from its project page, then choose its folder here; only the annotation files are read, never the audio.")).musicText(.secondary).foregroundStyle(ColorTokens.textSecondary)
+            Text(Localized.string(!MusicPlatform.isMobile ? "Classical ragas and talas come from the Saraga dataset of Carnatic and Hindustani recordings. It is not part of the app. Download it from its project page, then choose its folder here; only the annotation files are read, never the audio." : "Classical ragas and talas come from the Saraga dataset of Carnatic and Hindustani recordings. It is not part of the app, and it can be imported in the Mac app.")).musicText(.secondary).foregroundStyle(ColorTokens.textSecondary)
             importRow
         }.padding(.vertical, MusicSpace.md)
     }
@@ -61,7 +62,7 @@ struct MusicClassicalPane: View {
     }
 
     private var content: some View {
-        HStack(alignment: .top, spacing: MusicSpace.md) {
+        MusicSplitPane {
             VStack(alignment: .leading, spacing: MusicSpace.xs) {
                 MusicChoiceChips(options: [(value: ClassicalTradition?.none, title: Localized.string("Both")), (value: Optional(ClassicalTradition.carnatic), title: Localized.string("Carnatic")),
                                            (value: Optional(ClassicalTradition.hindustani), title: Localized.string("Hindustani"))], selection: $tradition)
@@ -84,7 +85,8 @@ struct MusicClassicalPane: View {
                     }
                 }
                 importRow
-            }.frame(width: 220)
+            }
+        } detail: {
             recordingList
         }
     }
@@ -124,14 +126,19 @@ struct MusicClassicalPane: View {
 
     /// Finds the recording on the person's own sources, accepting only a close match of title and lead artist.
     private func play(_ r: ClassicalRecording) {
+        lookup?.cancel()
         playing = r.id
-        Task {
+        lookup = Task {
             let lead = r.artists.first?.name ?? ""
             for p in hub.registry.metadata {
-                guard let page = try? await p.searchTracks(r.title + " " + lead, page: nil) else { continue }
+                if Task.isCancelled { return }
+                // One source that hangs must not hold the whole search.
+                guard let page = try? await MusicStreamResolver.withDeadline(8, { try await p.searchTracks(r.title + " " + lead, page: nil) }) else { continue }
+                if Task.isCancelled { return }
                 if let hit = page.items.first(where: { MusicRelatedMatch.titleScore(r.title, $0.title) >= MusicRelatedMatch.accept && (lead.isEmpty || $0.artists.contains { MusicRelatedMatch.nameScore(lead, $0.name) >= MusicRelatedMatch.accept }) })
-                { hub.play([hit], at: 0); return }
+                { hub.play([hit], at: 0); playing = nil; return }
             }
+            if Task.isCancelled { return }
             MusicToasts.shared.show(Localized.string("Could not find “%@” to play.", r.title))
             playing = nil
         }

@@ -157,16 +157,24 @@ final class RadioService {
         return await task.value
     }
 
+    /// Identifies the newest start, so an older run that finishes late cannot reset a newer run of the same station.
+    private var runToken = UUID()
+
     private func run(_ station: RadioStation) async -> Bool {
         guard let hub, hub.canReplaceQueue() else { return false }
         let queueAtStart = hub.player.queueEpoch
         let st = add(station)
         refillTask?.cancel(); refillTask = nil
+        let token = UUID(); runToken = token
         activeID = st.id; phase = .seeding
         recovery.reset(); failedUIDs = []; goneSeeds = []; pool = []
         MusicDebugLog.log("radio", "start \(st.name) seeds=\(st.seeds.map { "\($0.kind.rawValue):\($0.name)" }.joined(separator: ",")) mode=\(st.mode.rawValue)")
         let found = await fetchPool(for: st, wantEligible: 12)
-        if Task.isCancelled { return false }
+        if Task.isCancelled {
+            // A newer start that was refused leaves this one as the active station: do not stay in "seeding" for good.
+            if runToken == token, activeID == st.id, phase == .seeding { activeID = nil; phase = .idle }
+            return false
+        }
         var ctx = context(for: st, tail: [])
         ctx.queuedUIDs = []; ctx.queuedKeys = []
         let picks = RadioSelector.select(found, context: ctx, want: 15)

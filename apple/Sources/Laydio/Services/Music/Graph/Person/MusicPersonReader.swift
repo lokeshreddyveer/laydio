@@ -56,7 +56,19 @@ actor MusicPersonReader {
         return nil
     }
 
+    /// Reads every snapshot not held yet in one round trip (one unit of the budget), so the `snapshot` calls that follow are answered from memory.
+    func prime(_ ids: [MusicEntityID]) async {
+        var seen = Set<MusicEntityID>()
+        let missing = ids.filter { snapCache[$0] == nil && !snapMissing.contains($0) && seen.insert($0).inserted }
+        guard missing.count > 1, spend() else { return }
+        guard let got = try? await store.liveEntities(missing) else { return }
+        for id in missing {
+            if let s = got[id] { snapCache[id] = s } else { snapMissing.insert(id) }
+        }
+    }
+
     func snapshots(_ ids: [MusicEntityID]) async -> [MusicEntitySnapshot] {
+        await prime(ids)
         var out: [MusicEntitySnapshot] = []
         for id in ids {
             if Task.isCancelled { break }
@@ -177,6 +189,9 @@ actor MusicPersonReader {
         // artist's songs and only then rank those. A wider window (three times the cap) is read, ranked, and then cut: the top songs are the best of many, not of a few.
         let window = cap * 3
         var seen = Set<MusicEntityID>(), picked: [(MusicEntitySnapshot, MusicEdge)] = []
+        var firstSubjects = Set<MusicEntityID>(), toRead: [MusicEntityID] = []
+        for e in edges where firstSubjects.insert(e.subject).inserted { toRead.append(e.subject); if toRead.count >= window { break } }
+        await prime(toRead)
         for e in edges where seen.insert(e.subject).inserted {
             if picked.count >= window { truncated = truncated || edges.count > window; break }
             if Task.isCancelled { break }
@@ -260,6 +275,7 @@ actor MusicPersonReader {
     /// Entries for ranked collaborators, with names resolved (those that no longer resolve are dropped).
     func collaboratorEntries(_ ranked: [MusicCollaborator], reason: (MusicCollaborator) -> MusicPersonReason?) async -> [MusicPersonEntry] {
         var out: [MusicPersonEntry] = []
+        await prime(ranked.map(\.id))
         for c in ranked {
             guard let s = await snapshot(c.id) else { continue }
             var e = MusicPersonEntry(snapshot: s)

@@ -91,6 +91,11 @@ enum SubsonicServers {
         save([], d)
     }
 
+    /// The request address for a stored cover address, signed with the saved server's login right now.
+    static func signedCover(_ url: URL, defaults d: UserDefaults = .app, keychain: MusicKeychain = .shared) -> URL? {
+        SubsonicCoverAddress.signed(url, sessions: sessions(load(d), password: { keychain.read($0) }))
+    }
+
     /// A signed session for every saved server that still has its password and a usable address.
     static func sessions(_ servers: [SubsonicServer], password: (String) -> String?) -> [SubsonicSession] {
         servers.compactMap { s in

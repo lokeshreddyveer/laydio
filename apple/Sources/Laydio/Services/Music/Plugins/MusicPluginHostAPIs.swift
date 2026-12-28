@@ -336,14 +336,16 @@ enum PluginKeychain {
         let text = (try? JSONEncoder().encode(keys.sorted())).flatMap { String(data: $0, encoding: .utf8) }
         MusicKeychain.shared.write(indexAccount(plugin), keys.isEmpty ? nil : text)
     }
-    static func get(plugin: String, key: String) -> String? { MusicKeychain.shared.read(account(plugin, key)) }
+    static func get(plugin: String, key: String) -> String? { key == "__keys" ? nil : MusicKeychain.shared.read(account(plugin, key)) }
     @discardableResult static func set(plugin: String, key: String, value: String) -> Bool {
+        guard key != "__keys" else { return false }   // that name is the plugin's own key index
         guard MusicKeychain.shared.write(account(plugin, key), value) else { return false }
         var k = keys(plugin)
         if !k.contains(key) { k.append(key); saveKeys(plugin, k) }
         return true
     }
     static func remove(plugin: String, key: String) {
+        guard key != "__keys" else { return }
         MusicKeychain.shared.remove(account(plugin, key))
         saveKeys(plugin, keys(plugin).filter { $0 != key })
     }

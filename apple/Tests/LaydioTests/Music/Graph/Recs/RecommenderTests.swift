@@ -368,6 +368,18 @@ struct AwaaraGraph {
         #expect(!back.stale && back.items.map(\.id) == first.items.map(\.id))
     }
 
+    @Test func aWriteToTheGraphMakesTheNextAnswerFresh() async throws {
+        let a = await AwaaraGraph.make()
+        let engine = MusicRecommender(store: a.w.g, cache: MusicRecommendationCache(capacity: 8, ttl: 120))
+        let ctx = MusicRecContext(affinity: .empty)
+        _ = await engine.recommend(for: a.awaaraHoon, kinds: [.recording], limit: 10, context: ctx)
+        let again = await engine.recommend(for: a.awaaraHoon, kinds: [.recording], limit: 10, context: ctx)
+        #expect(again.fromCache)
+        _ = try await a.w.g.upsert(MusicEntityDraft(kind: .recording, name: "A New Song", externalIDs: [ExternalID(.provider, "p:new-song")]))
+        let afterWrite = await engine.recommend(for: a.awaaraHoon, kinds: [.recording], limit: 10, context: ctx)
+        #expect(!afterWrite.fromCache)
+    }
+
     @Test func traversalStaysInsideItsBounds() async throws {
         let a = await AwaaraGraph.make()
         let store = CountingStore(a.w.g)

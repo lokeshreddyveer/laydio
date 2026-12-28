@@ -199,6 +199,7 @@ import Testing
     }
 }
 
+extension ExploreMemoryGroup {
 @Suite struct ExploreMemoryShelfTests {
     @MainActor @Test func aShelfAnswerIsKeptForARebuiltRow() {
         MusicExploreMemory.forget()
@@ -208,6 +209,7 @@ import Testing
         #expect(MusicExploreMemory.shelf("chart-xx")?.section.id == "chart-xx")
         MusicExploreMemory.forget()
     }
+}
 }
 
 @MainActor @Suite struct ExploreFeatureCardsTests {

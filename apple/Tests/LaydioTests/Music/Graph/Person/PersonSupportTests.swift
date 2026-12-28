@@ -2,6 +2,7 @@ import Foundation
 import Testing
 @testable import Laydio
 
+extension MusicJourneys {
 @Suite struct PersonSupportTests {
     private func build(_ w: PersonWorld, _ id: MusicEntityID, _ v: MusicPersonView) async throws -> MusicPersonViewData {
         try await MusicPersonReader(store: w.store, person: id).build(v)
@@ -68,4 +69,5 @@ import Testing
         MusicFilmographyFilter.none.write(to: &mem)
         #expect(MusicFilmographyFilter(memory: mem) == .none && mem["decade"] == nil)
     }
+}
 }

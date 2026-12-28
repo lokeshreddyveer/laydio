@@ -250,7 +250,7 @@ struct MusicWebMDemuxer: Sendable {
         let rel = Int(Int16(bitPattern: UInt16(p[tlen]) << 8 | UInt16(p[tlen + 1])))
         let flags = p[tlen + 2]
         let body = Array(p[(tlen + 3)...])
-        let base = Double(clusterTime + Int64(rel)) * Double(timecodeScale) / 1e9
+        let base = Double(clusterTime.addingReportingOverflow(Int64(rel)).partialValue) * Double(timecodeScale) / 1e9
         let frames = try Self.unlace(body, mode: Int((flags >> 1) & 3))
         var t = base
         var out: [MusicOpusPacket] = []
@@ -265,7 +265,7 @@ struct MusicWebMDemuxer: Sendable {
     private mutating func flushPending() {
         guard !pending.isEmpty else { return }
         if pendingDiscardNs > 0, var last = pending.popLast() {
-            last.discardEnd = Int(min(Int64(last.samples), pendingDiscardNs * 48_000 / 1_000_000_000))
+            last.discardEnd = Int(min(Int64(last.samples), min(pendingDiscardNs, 10_000_000_000) * 48_000 / 1_000_000_000))
             pending.append(last)
         }
         for p in pending { events.append(.packet(p)) }

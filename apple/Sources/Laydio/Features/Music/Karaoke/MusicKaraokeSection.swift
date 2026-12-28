@@ -186,13 +186,13 @@ struct MusicKaraokeSwitch: View {
             .frame(width: 28, height: 28)
         }
         .buttonStyle(.plain)
-        .help(center.isEnabled ? MusicKaraokeStatusText.help(s) : (center.isSetUp ? "Karaoke: remove vocals" : "Karaoke is not set up"))
+        .help(center.isEnabled ? MusicKaraokeStatusText.help(s) : (center.isSetUp ? Localized.string("Karaoke: remove vocals") : Localized.string("Karaoke is not set up")))
         #if os(iOS)
         // No hover on touch: a long press says what karaoke is doing now (VoiceOver reads the same as the value).
         .contextMenu { Text(verbatim: center.isEnabled ? MusicKaraokeStatusText.help(s) : (center.isSetUp ? Localized.string("Karaoke: remove vocals") : Localized.string("Karaoke is not set up"))) }
         #endif
         .accessibilityLabel("Karaoke").atlas("control.music.karaoke")
-        .accessibilityValue(center.isEnabled ? MusicKaraokeStatusText.line(s) : (center.isSetUp ? "Off" : "Not set up"))
+        .accessibilityValue(center.isEnabled ? MusicKaraokeStatusText.line(s) : (center.isSetUp ? Localized.string("Off") : Localized.string("Not set up")))
         .accessibilityAddTraits(.isToggle)
         .popover(isPresented: $showNote) {
             Text("Karaoke is not set up. Add a model in Music settings, under Playback. Nothing is downloaded until you choose to.")

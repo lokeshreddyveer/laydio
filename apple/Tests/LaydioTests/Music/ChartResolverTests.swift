@@ -251,7 +251,8 @@ struct ChartSessionTests {
     }
 
     @Test func aReopenedChartIsAnsweredFromTheCache() async {
-        let cache = tempCache()
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("chart-\(UUID().uuidString)/c.json")
+        let cache = MusicChartCache(file: file)
         let tracks = (1...6).map { row($0) }
         let first = MusicChartSession(chartID: "daily", tracks: tracks, deps: deps(has: { $0.id != "r3" }), cache: cache, config: MusicChartConfig())
         first.start()
@@ -262,8 +263,10 @@ struct ChartSessionTests {
         #expect(again.cacheHits == 6 && !again.isResolving)
         #expect(again.resolvedCount == 5 && again.unavailableCount == 1 && log.count == 0)
         // Another day asks again.
-        let tomorrow = MusicChartCache(file: FileManager.default.temporaryDirectory.appendingPathComponent("chart-\(UUID().uuidString)/c.json"), now: { Date().addingTimeInterval(86_400) })
-        #expect(tomorrow.items(chartID: "daily").isEmpty)
+        cache.flush()
+        #expect(!MusicChartCache(file: file).items(chartID: "daily").isEmpty, "the same day still finds what was saved")
+        let tomorrow = MusicChartCache(file: file, now: { Date().addingTimeInterval(86_400) })
+        #expect(tomorrow.items(chartID: "daily").isEmpty, "a day later the saved answers are not served")
     }
 
     @Test func chartCacheSurvivesARestartButNotATimeout() async {

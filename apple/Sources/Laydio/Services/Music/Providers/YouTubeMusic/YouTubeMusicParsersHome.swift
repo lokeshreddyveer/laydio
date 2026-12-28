@@ -77,7 +77,13 @@ enum YTMHomeParser {
             guard !items.isEmpty else { continue }
             out.append(YTMShelf(id: "\(idPrefix)-s\(i)", title: YTMJSON.text(s["title"]), kind: nil, items: items))
         }
-        return out
+        // "Quick picks" and "Song mixes" are one kind: a list must not see two rows with one id.
+        var seen = Set<String>()
+        return out.enumerated().map { i, shelf in
+            if seen.insert(shelf.id).inserted { return shelf }
+            var copy = shelf; copy.id = "\(shelf.id)-\(i)"; seen.insert(copy.id)
+            return copy
+        }
     }
 
     // MARK: moods and genres

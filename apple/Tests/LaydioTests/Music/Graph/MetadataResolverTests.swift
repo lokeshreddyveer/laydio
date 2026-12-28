@@ -380,12 +380,8 @@ struct ResolverRig {
         try? FileManager.default.removeItem(at: dir)
     }
 
-    @Test func theWikidataFilmSourceStillRunsThroughTheSameServiceWithoutTMDB() async throws {
-        let rig = ResolverRig(routes: false)
+    @Test func theTMDBFreeSourcesAreRegisteredNextToTheOptionalTMDBOne() async throws {
         let t = FixtureTransport()
-        t.route("action=wbsearchentities", "wikidata_search_awaara.json")
-        let service = MusicFilmService(sources: [MusicWikidataFilmSource(http: MusicHTTP())], cache: MusicFilmCache(directory: FileManager.default.temporaryDirectory.appendingPathComponent("fa-\(UUID().uuidString)")))
-        _ = service; _ = rig
         // The TMDB-free sources are the graph's own: Wikidata, Wikipedia and IMDb, registered next to the optional TMDB one.
         let sources = MusicMetadataSources.make(transport: t, tmdb: nil)
         #expect(Set(sources.map(\.id)).isSuperset(of: [.wikidata, .wikipedia, .imdb, .tmdb, .musicbrainz]))
@@ -395,7 +391,7 @@ struct ResolverRig {
 
 @Suite("Metadata switches and policy") struct MetadataSettingsLogicTests {
     @Test func sourcesStartOnExceptDiscogsAndOmdbAndEveryChangeIsLogged() {
-        let d = UserDefaults(suiteName: "meta-test-\(UUID().uuidString)")!
+        let d = TestDefaults.make("meta-test-\(UUID().uuidString)")!
         let s = MusicMetadataSwitches(defaults: d)
         for id in [MusicSourceID.musicbrainz, .wikidata, .wikipedia, .imdb, .listenbrainz, .tmdb, .lastfm] { #expect(s.isOn(id), "\(id)") }
         #expect(!s.isOn(.discogs) && !s.isOn(.omdb))

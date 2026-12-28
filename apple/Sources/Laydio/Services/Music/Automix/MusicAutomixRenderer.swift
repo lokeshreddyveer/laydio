@@ -213,6 +213,8 @@ final class MusicAutomixRenderer {
     }
 
     private let engine = AVAudioEngine()
+    /// The output the person chose in Music (nil: the system's). A mix must come out of the same device as the songs around it.
+    private var outputUID: String?   // macOS only; the phone has one output
     private let out = Deck()
     private let inc = Deck()
     private let limiter: AVAudioUnitEffect
@@ -295,6 +297,13 @@ final class MusicAutomixRenderer {
         for n in 2..<4 { eq.bands[n].bypass = !lpOn; if lpOn { eq.bands[n].frequency = Float(max(200, lp)) } }
     }
 
+    #if os(macOS)
+    @discardableResult func setOutputDevice(uid: String?) -> Bool {
+        outputUID = uid
+        return MusicCoreAudioOutputs.assign(uid: uid, to: engine)
+    }
+    #endif
+
     /// The volume slider or mute moved while a mix is playing: both decks follow at once.
     func setLevel(_ level: Float) { out.mixer.outputVolume = level; inc.mixer.outputVolume = level }
 
@@ -316,6 +325,9 @@ final class MusicAutomixRenderer {
                   MusicAutomixBake.incomingGain(plan: plan, style: self.style, atMedia: m + skip * plan.inRate, endMedia: plan.handoverMedia - plan.inCue) * MusicAutomixBake.joinFade(m)
               }, sampleRate: sr, format: format) else { throw RenderError.engine("no audio to play") }
         out.mixer.outputVolume = level; inc.mixer.outputVolume = level
+        #if os(macOS)
+        if !engine.isRunning, let outputUID { _ = MusicCoreAudioOutputs.assign(uid: outputUID, to: engine) }
+        #endif
         do { if !engine.isRunning { try engine.start() } } catch { throw RenderError.engine(error.localizedDescription) }
         out.node.scheduleBuffer(o, at: nil, options: [], completionHandler: nil)
         inc.node.scheduleBuffer(i, at: nil, options: [], completionHandler: nil)

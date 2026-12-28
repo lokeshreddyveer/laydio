@@ -54,6 +54,14 @@ final class MusicMatchOverrides {
     }
 
     func resetAll() { entries = [:]; store.delete() }
+
+    /// A local file was renamed: the chosen match goes with it (an entry already made for the new id is kept).
+    func follow(_ moves: [String: String]) {
+        var taken: [String: MusicMatchOverride] = [:]
+        for (old, new) in moves where old != new { if let e = entries.removeValue(forKey: old) { taken[new] = e } }
+        for (new, e) in taken where entries[new] == nil { entries[new] = e }
+        if !taken.isEmpty { store.save(entries) }
+    }
     func flush() { store.flush() }
 
     /// Candidate recordings from every enabled audio provider, best first. A provider that fails or finds nothing is skipped.

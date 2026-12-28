@@ -73,8 +73,11 @@ enum MusicUserLanguages {
 
     /// Languages heard at least `minCount` times, most first. Latin-script songs whose language is not stated are not counted (the writing system does
     /// not say which language they are).
+    /// How many of the newest plays say what the person listens to.
+    static let historyWindow = 300
+
     static func ranking(from tracks: [MusicTrack], minCount: Int = 3) -> [String] {
-        MusicLanguageProfile.build(from: Array(tracks.prefix(300))).found(minCount: minCount).map { MusicRecLanguage.key($0.rawValue) }
+        MusicLanguageProfile.build(from: Array(tracks.prefix(historyWindow))).found(minCount: minCount).map { MusicRecLanguage.key($0.rawValue) }
     }
 
     /// Test hook: clears everything.

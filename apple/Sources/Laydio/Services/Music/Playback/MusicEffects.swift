@@ -91,6 +91,9 @@ final class MusicEffectsEngine {
 
     var isRunning: Bool { engine.isRunning }
 
+    /// Whether a configuration-change notification came from this object's own engine.
+    func owns(_ id: ObjectIdentifier) -> Bool { id == ObjectIdentifier(engine) }
+
     #if os(macOS)
     /// Points this engine's output at the device with this uid (nil is the system output). False when it would not open.
     @discardableResult func setOutputDevice(uid: String?) -> Bool { MusicCoreAudioOutputs.assign(uid: uid, to: engine) }
@@ -254,6 +257,35 @@ final class MusicEffectsEngine {
 
 // MARK: decode loop
 
+/// How much audio may wait on the player node, counted in frames and not in buffers: a reader that hands over small buffers still keeps the same headroom.
+/// A buffer is always let in when nothing is waiting, so one bigger than the whole budget cannot stall the loop.
+final class MusicFrameBudget: @unchecked Sendable {
+    private let condition = NSCondition()
+    private let limit: Int
+    private var queued = 0
+    private var closed = false
+
+    init(limit: Int) { self.limit = max(1, limit) }
+
+    /// Waits until `frames` fit. Returns false when the budget was closed while waiting.
+    func acquire(_ frames: Int) -> Bool {
+        condition.lock(); defer { condition.unlock() }
+        while !closed, queued > 0, queued + frames > limit { condition.wait() }
+        if closed { return false }
+        queued += frames
+        return true
+    }
+
+    func release(_ frames: Int) {
+        condition.lock(); queued = max(0, queued - frames); condition.broadcast(); condition.unlock()
+    }
+
+    /// Frees anything waiting; no later acquire succeeds.
+    func close() { condition.lock(); closed = true; condition.broadcast(); condition.unlock() }
+
+    var waiting: Int { condition.lock(); defer { condition.unlock() }; return queued }
+}
+
 /// Reads PCM from the media and keeps about two seconds scheduled on the player node. Runs on its own queue; the lock-protected flag is how
 /// the main actor cancels it.
 private final class PCMFeeder: @unchecked Sendable {
@@ -265,13 +297,15 @@ private final class PCMFeeder: @unchecked Sendable {
     private let token: Int
     private let lock = NSLock()
     private var cancelled = false
-    private let slots = DispatchSemaphore(value: 4)
+    /// About two seconds of audio may wait on the node.
+    private let budget: MusicFrameBudget
     private let widener: MusicSpatialWidener
     var onDrained: (@Sendable (Int) -> Void)?
     var onFailed: (@Sendable (Int, String) -> Void)?
 
     init(asset: AVURLAsset, start: TimeInterval, format: AVAudioFormat, node: AVAudioPlayerNode, queue: DispatchQueue, token: Int, widener: MusicSpatialWidener) {
         self.widener = widener
+        self.budget = MusicFrameBudget(limit: Int(format.sampleRate * 2))
         self.asset = asset; self.start = start; self.format = format; self.node = node; self.queue = queue; self.token = token
     }
 
@@ -279,8 +313,8 @@ private final class PCMFeeder: @unchecked Sendable {
 
     func cancel() {
         lock.withLock { cancelled = true }
-        // Free the loop if it is waiting for a slot.
-        for _ in 0..<8 { slots.signal() }
+        // Free the loop if it is waiting for room.
+        budget.close()
     }
 
     func begin() {
@@ -315,9 +349,9 @@ private final class PCMFeeder: @unchecked Sendable {
             let status = CMSampleBufferCopyPCMDataIntoAudioBufferList(sample, at: 0, frameCount: Int32(frames), into: buffer.mutableAudioBufferList)
             guard status == noErr else { continue }
             if buffer.format.channelCount == 2, let ch = buffer.floatChannelData { widener.process(left: ch[0], right: ch[1], frames: Int(frames)) }
-            slots.wait()
-            if isCancelled { break }
-            node.scheduleBuffer(buffer, completionCallbackType: .dataConsumed) { [slots] _ in slots.signal() }
+            let queued = Int(frames)
+            guard budget.acquire(queued), !isCancelled else { break }
+            node.scheduleBuffer(buffer, completionCallbackType: .dataConsumed) { [budget] _ in budget.release(queued) }
         }
         if isCancelled { reader.cancelReading(); return }
         if reader.status == .failed { throw MusicEffectError.engineFailed(reader.error?.localizedDescription ?? "read failed") }

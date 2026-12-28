@@ -60,6 +60,8 @@ private struct MusicLibraryBackup: Codable, Sendable {
 final class MusicLibrary {
     /// Stats need the whole listening history, so the list is allowed to grow far past the old cap.
     static let historyLimit = 50_000
+    /// How many plays are kept. Only a test changes it.
+    @ObservationIgnored var historyCap = MusicLibrary.historyLimit
     static let recentLimit = 50
 
     var settings: MusicSettings { didSet { if settings != oldValue { settingsStore.save(settings) } } }
@@ -79,7 +81,7 @@ final class MusicLibrary {
 
     private(set) var liked: [MusicTrack] { didSet { likedStore.save(liked); likedRevision &+= 1 } }
     private(set) var playlists: [LocalPlaylist] { didSet { playlistsStore.save(playlists); playlistsRevision &+= 1 } }
-    private(set) var history: [PlayRecord] { didSet { historyStore.save(history); historyRevision &+= 1; if leadsLanguageHistory { MusicUserLanguages.refresh(from: history.map(\.track)) } } }
+    private(set) var history: [PlayRecord] { didSet { historyStore.save(history); historyRevision &+= 1; if leadsLanguageHistory { MusicUserLanguages.refresh(from: history.prefix(MusicUserLanguages.historyWindow).map(\.track)) } } }
     private(set) var followedArtists: [MusicArtist] { didSet { artistsStore.save(followedArtists); followedRevision &+= 1 } }
     private(set) var savedAlbums: [MusicAlbum] { didSet { albumsStore.save(savedAlbums); albumsRevision &+= 1 } }
     private(set) var blacklist: Set<String> { didSet { blacklistStore.save(blacklist.sorted()); blacklistRevision &+= 1 } }
@@ -310,8 +312,11 @@ final class MusicLibrary {
     // MARK: History
 
     func recordPlay(_ t: MusicTrack, playedMs: Int64) {
-        history.insert(PlayRecord(track: t, at: Date(), playedMs: max(0, playedMs)), at: 0)
-        if history.count > Self.historyLimit { history.removeLast(history.count - Self.historyLimit) }
+        // One assignment, so the store is saved and the languages are worked out once per play (not once for the insert and again for the trim).
+        var plays = history
+        plays.insert(PlayRecord(track: t, at: Date(), playedMs: max(0, playedMs)), at: 0)
+        if plays.count > historyCap { plays.removeLast(plays.count - historyCap) }
+        history = plays
     }
 
     /// Takes the given plays out of the history (each matched by its recording and its moment). Nothing else is touched: a saved song, a favorite, a download, a playlist entry or an album stays.
@@ -455,12 +460,63 @@ final class MusicLibrary {
         return s
     }
 
+    // MARK: local files that moved
+
+    /// A local file was renamed or moved: its id is a digest of its path, so the id changes with the path. Every place that held the old song (likes, playlists,
+    /// history, the dates things were added, the place it was left at, the blocked list) follows it to the new one, so the person keeps what they had.
+    /// `moves` maps the old song's uid to the same file as it is listed now.
+    func followLocalFiles(_ moves: [String: MusicTrack]) {
+        guard !moves.isEmpty else { return }
+        if liked.contains(where: { moves[$0.uid] != nil }) { liked = Self.dedupe(liked.map { moves[$0.uid] ?? $0 }, key: \.uid) }
+        if playlists.contains(where: { $0.tracks.contains { moves[$0.uid] != nil } }) {
+            playlists = playlists.map { p in var p = p; p.tracks = Self.dedupe(p.tracks.map { moves[$0.uid] ?? $0 }, key: \.uid); return p }
+        }
+        if history.contains(where: { moves[$0.track.uid] != nil }) {
+            history = history.map { r in var r = r; if let t = moves[r.track.uid] { r.track = t }; return r }
+        }
+        // Everything is taken out under its old id first and put back under its new one after: when one rename frees the name another takes, neither overwrites the other.
+        var dates = additions
+        var datesMoved: [String: Date] = [:], resumed: [String: MusicResumePoint] = [:], blocked: [String] = []
+        for (old, new) in moves {
+            for kind in [MusicAdditionKind.song, .local] {
+                if let d = dates.removeValue(forKey: MusicRecentlyAdded.storageKey(kind, old)) { datesMoved[MusicRecentlyAdded.storageKey(kind, new.uid)] = d }
+            }
+            if let r = resumePoints.removeValue(forKey: old) { resumed[new.uid] = r }
+            if blacklist.contains(old) { blacklist.remove(old); blocked.append(new.uid) }
+        }
+        for (to, d) in datesMoved { dates[to] = dates[to].map { max($0, d) } ?? d }   // the later date stays when the new id has its own
+        for (uid, r) in resumed { resumePoints[uid] = r }
+        blocked.forEach { blacklist.insert($0) }
+        if !datesMoved.isEmpty { additions = dates }
+    }
+
+    /// Covers of the person's own servers that an earlier build saved with the login in the address are rewritten without it (likes, playlists, history).
+    /// True when anything changed.
+    @discardableResult
+    func scrubSubsonicLogins(servers: [SubsonicServer]) -> Bool {
+        guard !servers.isEmpty else { return false }
+        var touched = 0
+        func fix(_ t: MusicTrack) -> MusicTrack { guard let n = t.scrubbingSubsonicLogins(servers: servers) else { return t }; touched += 1; return n }
+        let likedNow = liked.map(fix); if touched > 0 { liked = likedNow }
+        var before = touched
+        let listsNow = playlists.map { p -> LocalPlaylist in var p = p; p.tracks = p.tracks.map(fix); return p }; if touched > before { playlists = listsNow }
+        before = touched
+        let historyNow = history.map { r -> PlayRecord in var r = r; r.track = fix(r.track); return r }; if touched > before { history = historyNow }
+        return touched > 0
+    }
+
+    /// Writes every list again as it is now. Lists load with any server login already cut out of their cover addresses (`MusicThumbnail`), so this is what takes the login off the files on disk.
+    func rewriteStores() {
+        liked = liked; playlists = playlists; history = history; savedAlbums = savedAlbums; followedArtists = followedArtists
+    }
+
     // MARK: Persistence control
 
     /// Writes everything queued right now. Used before quitting and by tests.
     func flush() {
         settingsStore.flush(); likedStore.flush(); playlistsStore.flush(); historyStore.flush()
         artistsStore.flush(); albumsStore.flush(); pinsStore.flush(); blacklistStore.flush(); additionsStore.flush(); resumeStore.flush()
+        playlistFolders.flush(); smartRules.flush()
     }
 
     /// Privacy wipe: deletes every file and empties memory. `keepSettings` leaves the settings file alone.
@@ -471,6 +527,8 @@ final class MusicLibrary {
         artistsStore.delete(); albumsStore.delete(); blacklistStore.delete()
         pins = []; pinsStore.delete()
         additions = [:]; additionsStore.delete()   // the dates things were added go with them
+        resumePoints = [:]; resumeStore.delete()   // where each song was left shows what was listened to
+        playlistFolders.clear(); smartRules.clear()
         if !keepSettings { settingsStore.delete() }
     }
 }

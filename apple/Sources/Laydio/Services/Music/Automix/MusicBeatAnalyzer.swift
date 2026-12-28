@@ -496,11 +496,17 @@ enum MusicBeatAnalyzer {
 
     /// Decodes and analyses. A file that cannot be read comes back as a failed entry so the same file is not retried.
     static func analyze(url: URL) async -> MusicTrackAnalysis {
+        await analyzeUnlessCancelled(url: url) ?? .failedEntry(duration: 0)
+    }
+
+    /// Like `analyze`, but nil when the work was cancelled, which says nothing about the file.
+    static func analyzeUnlessCancelled(url: URL) async -> MusicTrackAnalysis? {
         do {
             let samples = try await decode(url)
+            if Task.isCancelled { return nil }
             return await Task.detached(priority: .utility) { analyze(samples: samples, sampleRate: analysisRate) }.value
         } catch {
-            return .failedEntry(duration: 0)
+            return error is CancellationError || Task.isCancelled ? nil : .failedEntry(duration: 0)
         }
     }
 }

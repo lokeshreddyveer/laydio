@@ -181,7 +181,7 @@ enum MusicSmartEvaluator {
             switch c.op {
             case .atLeast: return have >= n
             case .atMost: return have <= n
-            case .equals: return Int(have) == Int(n)
+            case .equals: return have.rounded(.towardZero) == n.rounded(.towardZero)
             default: return false
             }
         case .flag:
@@ -266,6 +266,8 @@ final class MusicSmartRuleBook {
         lists.append(copy)
     }
 
+    /// Forgets every rule and removes the file (the privacy wipe).
+    func clear() { lists = []; store.delete() }
     func delete(_ id: UUID) { lists.removeAll { $0.id == id } }
     func flush() { store.flush() }
 }

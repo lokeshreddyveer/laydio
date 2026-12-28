@@ -123,7 +123,7 @@ enum MusicAutomixPlanner {
     /// Two keys sit well together when they are the same, a fourth or fifth apart, or relative or parallel major and minor.
     static func keysCompatible(_ a: (root: Int, minor: Bool), _ b: (root: Int, minor: Bool)) -> Bool {
         let d = min((a.root - b.root + 12) % 12, (b.root - a.root + 12) % 12)
-        if a.minor == b.minor { return [0, 1, 2, 5].contains(d) }
+        if a.minor == b.minor { return [0, 5].contains(d) }
         let (maj, min_) = a.minor ? (b, a) : (a, b)
         return (maj.root + 9) % 12 == min_.root || d == 0
     }

@@ -23,6 +23,18 @@ enum RedirectPolicy {
         return SourceHeaders.looksSecret(n) || ["username", "user", "login", "pass", "pwd", "password", "passwd"].contains(n)
     }
 
+    /// A request that began on https is never sent on to plain http, whatever the new address is (a local server included).
+    static func isDowngrade(from original: URL?, to new: URL?) -> Bool {
+        original?.scheme?.lowercased() == "https" && new?.scheme?.lowercased() == "http"
+    }
+
+    /// The request to follow after a redirect, or nil when the redirect must not be followed (https to http).
+    static func next(_ redirected: URLRequest, after original: URLRequest) -> URLRequest? {
+        let new = TransportSecurity.secured(redirected)
+        if isDowngrade(from: original.url, to: new.url) { return nil }
+        return sanitized(redirected, after: original)
+    }
+
     /// The request to make after a redirect: [new] unchanged when it stays on the same origin, otherwise [new] without the secrets [original] carried.
     static func sanitized(_ redirected: URLRequest, after original: URLRequest) -> URLRequest {
         // A redirect to a plain-HTTP public address is followed over HTTPS (App Transport Security would refuse it otherwise).

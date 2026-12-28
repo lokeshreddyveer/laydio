@@ -10,13 +10,15 @@ protocol MusicHTTPTransport: Sendable {
 /// cross-site redirect apply to Music exactly as they do everywhere else. Cookies are only ever the ones a provider sets by hand.
 struct URLSessionTransport: MusicHTTPTransport {
     static let maxBytes = 12_000_000
+    /// A redirect target this refuses is not followed (the 3xx answer comes back as it is).
+    var allowRedirect: (@Sendable (URL) -> Bool)? = nil
     func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         var req = request
         req.httpShouldHandleCookies = false
         req.cachePolicy = .reloadIgnoringLocalCacheData
         if req.timeoutInterval > 20 { req.timeoutInterval = 20 }
         do {
-            let (d, r) = try await HTTPClient.app.exchangeWithResponse(req, maxBytes: Self.maxBytes)
+            let (d, r) = try await HTTPClient.app.exchangeWithResponse(req, maxBytes: Self.maxBytes, allowRedirect: allowRedirect)
             guard let h = r else { throw MusicError.network("bad response") }
             return (d, h)
         } catch is CancellationError { throw MusicError.cancelled
@@ -131,7 +133,7 @@ extension MusicHTTP {
 /// Small JSON helpers for providers that read untyped replies.
 extension Dictionary where Key == String, Value == Any {
     func str(_ k: String) -> String? { (self[k] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? (self[k] as? NSNumber).map { "\($0)" } }
-    func int(_ k: String) -> Int? { (self[k] as? Int) ?? (self[k] as? String).flatMap(Int.init) ?? (self[k] as? Double).map(Int.init) }
+    func int(_ k: String) -> Int? { (self[k] as? Int) ?? (self[k] as? String).flatMap(Int.init) ?? (self[k] as? Double).flatMap { $0.isFinite && abs($0) < 9e18 ? Int($0) : nil} }
     func dict(_ k: String) -> [String: Any]? { self[k] as? [String: Any] }
     func array(_ k: String) -> [[String: Any]] { (self[k] as? [[String: Any]]) ?? [] }
 }

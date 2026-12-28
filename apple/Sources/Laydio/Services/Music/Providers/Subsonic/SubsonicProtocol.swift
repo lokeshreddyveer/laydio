@@ -83,13 +83,95 @@ struct SubsonicSession: Sendable, Equatable, CustomStringConvertible, CustomDebu
         return c.url
     }
 
-    func coverURL(_ coverID: String, size: Int) -> String? { url("getCoverArt", [("id", coverID), ("size", String(size))])?.absoluteString }
+    /// The address kept for a cover. It names the server and the cover and holds no credential: it is stored, synced and handed to plugins, and the request is signed only when the picture is fetched.
+    func coverURL(_ coverID: String, size: Int) -> String? { SubsonicCoverAddress.make(serverID: serverID, coverID: coverID, size: size) }
+
+    /// The signed address to fetch a stored cover address from. Used at the moment of the request, never stored.
+    func signedCoverURL(_ coverID: String, size: Int) -> URL? { url("getCoverArt", [("id", coverID), ("size", String(size))]) }
 
     func streamURL(_ songID: String, transcode: SubsonicTranscode) -> String? {
         var items = [("id", songID)]
         if let f = transcode.format { items.append(("format", f)) }
         if let b = transcode.maxBitRate { items.append(("maxBitRate", String(b))) }
         return url("stream", items)?.absoluteString
+    }
+}
+
+/// A cover address with no credential in it: `laydio-subsonic://<server>/getCoverArt?id=<cover>&size=<pixels>`.
+enum SubsonicCoverAddress {
+    static let scheme = "laydio-subsonic"
+
+    static func make(serverID: String, coverID: String, size: Int) -> String? {
+        var c = URLComponents()
+        c.scheme = scheme; c.host = serverID; c.path = "/getCoverArt"
+        c.queryItems = [URLQueryItem(name: "id", value: coverID), URLQueryItem(name: "size", value: String(size))]
+        return c.url?.absoluteString
+    }
+
+    static func parse(_ url: URL) -> (serverID: String, coverID: String, size: Int)? {
+        guard url.scheme?.lowercased() == scheme, let host = url.host, !host.isEmpty,
+              let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems,
+              let id = items.first(where: { $0.name == "id" })?.value, !id.isEmpty,
+              let size = items.first(where: { $0.name == "size" })?.value.flatMap(Int.init), size > 0 else { return nil }
+        return (host, id, size)
+    }
+
+    /// The address with the signature of the matching server, or nil when that server is gone or the address is not one of ours.
+    static func signed(_ url: URL, sessions: [SubsonicSession]) -> URL? {
+        guard let p = parse(url), let s = sessions.first(where: { $0.serverID == p.serverID }) else { return nil }
+        return s.signedCoverURL(p.coverID, size: p.size)
+    }
+}
+
+extension SubsonicCoverAddress {
+    /// An address an earlier build stored with the login in it (`https://host/rest/getCoverArt?...&u=&t=&s=`), rewritten without it. Nil when it is not one of those or its server is not known.
+    static func scrubbed(_ address: String, servers: [SubsonicServer]) -> String? {
+        guard var c = URLComponents(string: address), c.path.hasSuffix("/rest/getCoverArt"), let items = c.queryItems,
+              items.contains(where: { $0.name == "t" }), items.contains(where: { $0.name == "s" }),
+              let id = items.first(where: { $0.name == "id" })?.value, let size = items.first(where: { $0.name == "size" })?.value.flatMap(Int.init) else { return nil }
+        c.path = String(c.path.dropLast("/rest/getCoverArt".count)); c.query = nil; c.fragment = nil
+        let origin = (c.url?.absoluteString ?? "").trimmingCharacters(in: CharacterSet(charactersIn: "/")).lowercased()
+        guard let server = servers.first(where: { $0.address.trimmingCharacters(in: CharacterSet(charactersIn: "/")).lowercased() == origin }) else { return nil }
+        return make(serverID: server.id, coverID: id, size: size)
+    }
+}
+
+extension SubsonicCoverAddress {
+    /// True for an address an earlier build stored with the login in it.
+    static func carriesLogin(_ address: String) -> Bool {
+        guard address.contains("getCoverArt"), let c = URLComponents(string: address), c.path.hasSuffix("/rest/getCoverArt"), let items = c.queryItems else { return false }
+        return items.contains { $0.name == "t" || $0.name == "p" } && items.contains { $0.name == "u" }
+    }
+
+    /// The address without any login: rewritten to the credential-free form when its server is one of the person's, else cut down to the cover id and size (it shows nothing, and leaks nothing).
+    static func sanitized(_ address: String, servers: [SubsonicServer]? = nil) -> String {
+        guard carriesLogin(address) else { return address }
+        if let known = scrubbed(address, servers: servers ?? SubsonicServers.load()) { return known }
+        guard var c = URLComponents(string: address) else { return "" }
+        c.queryItems = c.queryItems?.filter { $0.name == "id" || $0.name == "size" }
+        return c.url?.absoluteString ?? ""
+    }
+}
+
+extension MusicTrack {
+    /// The same song with every cover address that carried a Subsonic login rewritten without it. Nil when there was none.
+    func scrubbingSubsonicLogins(servers: [SubsonicServer]) -> MusicTrack? {
+        var out = self, changed = false
+        func fix(_ list: [MusicThumbnail]) -> [MusicThumbnail] {
+            list.map { t in
+                guard let s = SubsonicCoverAddress.scrubbed(t.url, servers: servers) else { return t }
+                changed = true
+                var n = t; n.url = s; return n
+            }
+        }
+        out.thumbnails = fix(out.thumbnails)
+        out.artists = out.artists.map { var a = $0; a.thumbnails = fix(a.thumbnails); return a }
+        if var al = out.album {
+            al.thumbnails = fix(al.thumbnails)
+            al.artists = al.artists.map { var a = $0; a.thumbnails = fix(a.thumbnails); return a }
+            out.album = al
+        }
+        return changed ? out : nil
     }
 }
 

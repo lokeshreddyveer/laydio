@@ -31,6 +31,9 @@ enum MusicVolumeCurve {
     // MARK: listening time
 
     /// Seconds the person hears for a span of the file at a tempo ("listening seconds").
+    /// The Opus backend plays at normal speed whatever the tempo setting says, so its clock must not be divided by it.
+    static func effectiveTempo(setting: Double, playingOpus: Bool) -> Double { playingOpus ? 1 : setting }
+
     static func listening(_ trackSeconds: TimeInterval, tempo: Double) -> TimeInterval {
         guard trackSeconds.isFinite else { return 0 }
         return trackSeconds / max(0.5, min(2, tempo.isFinite ? tempo : 1))

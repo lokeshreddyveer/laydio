@@ -2,10 +2,12 @@ import Foundation
 import CryptoKit
 import Observation
 import Security
+import Network
 
-// Pairing and session crypto. The 6-digit code is low in entropy, so it is never put on the wire and never checked by comparison:
-// both sides mix it into an ephemeral key agreement, and the code is right only if the first sealed message opens. A guesser therefore
-// gets exactly one try per connection, and the host counts every failed try.
+// Pairing and session crypto. The 6-digit code is low in entropy, so it is never put on the wire and never checked by comparison: both
+// sides run CPace (a password-authenticated key exchange, see MusicPake) with it, and the code is right only if the first sealed message
+// opens. Someone who watches or answers the handshake learns nothing they can test offline: a guesser gets exactly one try per connection,
+// and the host counts every failed try.
 
 enum MusicRemoteHandshake {
     enum Mode: String, Codable, Sendable { case pair, session }
@@ -17,28 +19,24 @@ enum MusicRemoteHandshake {
         let pairKey: SymmetricKey
     }
 
-    static func newKeyPair() -> Curve25519.KeyAgreement.PrivateKey { Curve25519.KeyAgreement.PrivateKey() }
-
     static func randomNonce() -> Data { Data((0..<16).map { _ in UInt8.random(in: .min ... .max) }) }
 
-    /// `secret` is the pairing code (pair mode) or the stored pair key (session mode).
-    static func derive(privateKey: Curve25519.KeyAgreement.PrivateKey, peerPublic: Data, mode: Mode, secret: Data,
-                       controllerNonce: Data, hostNonce: Data, controllerPublic: Data, hostPublic: Data) throws -> Keys {
-        let shared: SharedSecret
-        do {
-            let peer = try Curve25519.KeyAgreement.PublicKey(rawRepresentation: peerPublic)
-            shared = try privateKey.sharedSecretFromKeyAgreement(with: peer)
-        } catch { throw MusicRemoteError.authenticationFailed }
-        var transcript = Data("laydio-remote-v1-\(mode.rawValue)".utf8)
-        for part in [secret, controllerNonce, hostNonce, controllerPublic, hostPublic] {
-            transcript.append(contentsOf: UInt16(part.count).bigEndianBytes)
-            transcript.append(part)
-        }
-        let salt = Data(SHA256.hash(data: transcript))
-        func key(_ label: String) -> SymmetricKey {
-            shared.hkdfDerivedSymmetricKey(using: SHA256.self, salt: salt, sharedInfo: Data(label.utf8), outputByteCount: 32)
-        }
-        return Keys(controllerToHost: key("c2h"), hostToController: key("h2c"), pairKey: key("pair"))
+    static func label(_ mode: Mode) -> String { "laydio-remote-v2-\(mode.rawValue)" }
+
+    /// One side of the password-authenticated exchange. `secret` is the pairing code (pair mode) or the stored pair key (session mode).
+    static func exchange(mode: Mode, secret: Data, controllerID: String, hostID: String, controllerNonce: Data, hostNonce: Data) throws -> MusicPake.Exchange {
+        let c = MusicPake.context(label: label(mode), initiatorID: controllerID, responderID: hostID, initiatorNonce: controllerNonce, responderNonce: hostNonce)
+        do { return try MusicPake.Exchange(prs: secret, ci: c.ci, sid: c.sid) } catch { throw MusicRemoteError.authenticationFailed }
+    }
+
+    /// The keys once both shares are known. `controller` says which side is asking.
+    /// `ownName` and `peerName` are the display names each side announced in its hello. They ride in the exchange's associated data,
+    /// so a name changed on the way makes the keys differ and the handshake fails.
+    static func keys(_ exchange: MusicPake.Exchange, peerShare: Data, mode: Mode, controller: Bool, ownName: String = "", peerName: String = "") throws -> Keys {
+        let isk: Data
+        do { isk = try exchange.sessionKey(peerShare: peerShare, ownAssociated: Data(ownName.utf8), peerAssociated: Data(peerName.utf8), initiator: controller) } catch { throw MusicRemoteError.authenticationFailed }
+        let k = MusicPake.keys(from: isk, label: label(mode))
+        return Keys(controllerToHost: k.initiatorToResponder, hostToController: k.responderToInitiator, pairKey: k.longTerm)
     }
 }
 
@@ -150,6 +148,8 @@ struct MusicPairedDevice: Codable, Hashable, Identifiable, Sendable {
     var role: Role
     var key: Data
     var pairedAt: Date
+    /// The protocol the key was made under. A record without one comes from the first protocol, whose keys can be guessed offline by someone who watched the pairing, so it is dropped and the devices pair again.
+    var protocolVersion: Int? = nil
     var id: String { role.rawValue + ":" + deviceID }
 }
 
@@ -188,7 +188,10 @@ final class MusicPairedDevices {
 
     init(store: any MusicRemoteSecretStore = MusicRemoteKeychain()) {
         self.store = store
-        if let data = store.read(Self.listAccount), let list = try? JSONDecoder().decode([MusicPairedDevice].self, from: data) { devices = list }
+        if let data = store.read(Self.listAccount), let list = try? JSONDecoder().decode([MusicPairedDevice].self, from: data) {
+            devices = list.filter { ($0.protocolVersion ?? 1) >= MusicRemoteLimits.version }
+            if devices.count != list.count { persist() }
+        }
     }
 
     /// A random id for this device, made once and kept. It identifies the device to its own paired peers and nothing else.
@@ -208,7 +211,7 @@ final class MusicPairedDevices {
 
     func add(deviceID: String, name: String, role: MusicPairedDevice.Role, key: Data, now: Date = Date()) {
         devices.removeAll { $0.deviceID == deviceID && $0.role == role }
-        devices.append(MusicPairedDevice(deviceID: deviceID, name: MusicRemoteSanitizer.text(name).prefix(MusicRemoteLimits.maxName).description, role: role, key: key, pairedAt: now))
+        devices.append(MusicPairedDevice(deviceID: deviceID, name: MusicRemoteSanitizer.text(name).prefix(MusicRemoteLimits.maxName).description, role: role, key: key, pairedAt: now, protocolVersion: MusicRemoteLimits.version))
         persist()
     }
 
@@ -227,5 +230,62 @@ final class MusicPairedDevices {
 
     private func persist() {
         if let data = try? JSONEncoder().encode(devices) { store.write(Self.listAccount, data) }
+    }
+}
+
+// MARK: Handshake limits
+
+/// Bounds what an unauthenticated neighbour can hold: a few unfinished handshakes at a time and a few new connections in a short while,
+/// each counted per network address. A device that is already trusted is not slowed by this, because a handshake that finishes is released.
+struct MusicHandshakeGate: Sendable {
+    static let perAddressOpen = 2
+    static let perAddressArrivals = 8
+    static let window: TimeInterval = 10
+    /// How many different addresses are remembered at once; the oldest are dropped, so the table cannot grow without bound.
+    static let tracked = 256
+
+    private var open: [String: Int] = [:]
+    private var arrivals: [String: [TimeInterval]] = [:]
+    private var order: [String] = []
+
+    /// True when this connection may start a handshake. Every true must be matched by one `release`.
+    mutating func admit(address: String, now: TimeInterval) -> Bool {
+        var times = (arrivals[address] ?? []).filter { now - $0 < Self.window }
+        guard times.count < Self.perAddressArrivals, (open[address] ?? 0) < Self.perAddressOpen else { arrivals[address] = times; return false }
+        times.append(now)
+        arrivals[address] = times
+        open[address, default: 0] += 1
+        remember(address)
+        return true
+    }
+
+    mutating func release(address: String) {
+        guard let n = open[address] else { return }
+        if n <= 1 { open[address] = nil } else { open[address] = n - 1 }
+    }
+
+    private mutating func remember(_ address: String) {
+        order.removeAll { $0 == address }
+        order.append(address)
+        while order.count > Self.tracked {
+            let old = order.removeFirst()
+            if (open[old] ?? 0) == 0 { arrivals[old] = nil; open[old] = nil } else { order.append(old); break }
+        }
+    }
+
+    var openCount: Int { open.values.reduce(0, +) }
+
+    /// Whether a new connection fits: unfinished handshakes and established sessions each have their own budget, so idle sockets cannot crowd out real ones.
+    static func hasRoom(handshaking: Int, established: Int, maxHandshakes: Int, maxEstablished: Int) -> Bool {
+        handshaking < maxHandshakes && established < maxEstablished
+    }
+}
+
+enum MusicRemoteAddressKey {
+    /// The peer's address without a port or interface scope, or nil when it is not an IP address.
+    static func of(_ endpoint: NWEndpoint?) -> String? {
+        guard case .hostPort(let host, _)? = endpoint else { return nil }
+        let text = "\(host)"
+        return text.split(separator: "%").first.map(String.init)
     }
 }

@@ -51,6 +51,54 @@ enum MusicFriendlyErrors {
     }
 }
 
+/// What a failed request sends across the C interface: `{"error": "<words for the person>", "kind": "<case>"}`.
+enum MusicErrorEnvelope {
+    static func kind(of error: Error) -> String {
+        if error is CancellationError { return "cancelled" }
+        if let e = error as? ScrobbleSendError {
+            switch e {
+            case .network: return "network"
+            case .refused: return "refused"
+            case .listenBrainz: return "refused"
+            case .signedOut: return "notSignedIn"
+            }
+        }
+        if error is LastFMAPIError { return "refused" }
+        guard let m = error as? MusicError else { return "other" }
+        switch m {
+        case .unsupported: return "unsupported"
+        case .notSignedIn: return "notSignedIn"
+        case .notFound: return "notFound"
+        case .network: return "network"
+        case .noPlayableSource: return "noPlayableSource"
+        case .rateLimited: return "rateLimited"
+        case .plugin: return "plugin"
+        case .cancelled: return "cancelled"
+        case .refused: return "refused"
+        }
+    }
+
+    /// A detail that is already a sentence (the engine sometimes carries the words in the case) is shown as written.
+    static func words(for error: Error) -> String {
+        if let e = error as? ScrobbleSendError { return e.message }
+        if let e = error as? LastFMAPIError { return e.message }
+        if let m = error as? MusicError {
+            switch m {
+            case .unsupported(let s), .refused(let s), .plugin(let s), .network(let s):
+                if let last = s.last, ".!?".contains(last), s.contains(" ") { return s }
+            default: break
+            }
+        }
+        return MusicFriendlyErrors.message(for: error)
+    }
+
+    static func json(for error: Error) -> String {
+        let body: [String: String] = ["error": words(for: error), "kind": kind(of: error)]
+        guard let data = try? JSONSerialization.data(withJSONObject: body, options: [.sortedKeys]) else { return "{\"error\":\"Something went wrong\",\"kind\":\"other\"}" }
+        return String(decoding: data, as: UTF8.self)
+    }
+}
+
 /// How long to wait before each automatic retry while offline: 2, 4, 8, 15, then 30 seconds. A quiet spell of five minutes starts the ladder over.
 struct MusicRetryLadder: Sendable, Equatable {
     static let steps: [TimeInterval] = [2, 4, 8, 15, 30, 30, 30, 30, 30, 30]

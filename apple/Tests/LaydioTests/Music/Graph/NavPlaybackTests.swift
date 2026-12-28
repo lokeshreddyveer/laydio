@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import Laydio
 
-@Suite("Music graph navigation never touches playback") struct NavPlaybackTests {
+@Suite("Music graph navigation never touches playback", .serialized) struct NavPlaybackTests {
     /// The navigation and entity layers are plain values and models that never name the player, so no route change can reach it.
     @Test func theNavigationFilesDoNotReferenceThePlayer() throws {
         let tests = URL(fileURLWithPath: #filePath).resolvingSymlinksInPath()
@@ -28,7 +28,7 @@ import Testing
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
         let suite = "nav.playback.\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
+        let defaults = try #require(TestDefaults.make(suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let hub = MusicHub(directory: root, defaults: defaults)
         let p = hub.player
@@ -45,7 +45,7 @@ import Testing
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
         let suite = "nav.twice.\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
+        let defaults = try #require(TestDefaults.make(suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let hub = MusicHub(directory: root, defaults: defaults)
         let before = hub.nav.stack.count

@@ -89,6 +89,19 @@ private func governor(_ clock: VirtualClock, lane: MusicRequestGovernor.Lane? = 
         #expect(ok.data == Data([9]) && !stillOpen && n6 == 6)
     }
 
+    @Test func aCancelledProbeNeitherClosesTheBreakerNorBlocksTheNextProbe() async throws {
+        let clock = VirtualClock()
+        var lane = MusicRequestGovernor.Lane(minInterval: 0, maxConcurrent: 1); lane.maxRetries = 0; lane.failuresToOpen = 2
+        let g = governor(clock, lane: lane)
+        for i in 0..<2 { _ = try? await g.perform(host: "h", key: "f\(i)") { throw MusicError.network("HTTP 503") } }
+        clock.advance(61)
+        _ = try? await g.perform(host: "h", key: "cancelled") { throw CancellationError() }
+        #expect(await g.stats(host: "h").succeeded == 0, "a cancelled request is not a success, so it did not close the breaker")
+        let ok = try await g.perform(host: "h", key: "next") { Data([4]) }
+        #expect(ok.data == Data([4]), "the next caller is let through as the probe")
+        #expect(await !g.isOpen(host: "h"))
+    }
+
     @Test func aFailedProbeReopensForLonger() async throws {
         let clock = VirtualClock()
         var lane = MusicRequestGovernor.Lane(minInterval: 0, maxConcurrent: 1); lane.maxRetries = 0; lane.failuresToOpen = 2

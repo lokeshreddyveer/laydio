@@ -218,7 +218,14 @@ struct ExploreEraDirectory: View {
     private var items: [ExploreDirectoryItem] {
         let thisYear = Calendar.current.component(.year, from: Date()), first = thisYear - Self.spanYears
         let labels = scope == .decades ? stride(from: thisYear / 10 * 10, through: first / 10 * 10, by: -10).map { "\($0)s" } : stride(from: thisYear, through: first, by: -1).map { String($0) }
-        return labels.map { l in ExploreDirectoryItem(id: l, title: l, subtitle: nil, kind: .era) { model.openDecade(Int(l.dropLast()) ?? 0) { hub.open(.genre(MusicBrowseGenre(id: "search:" + l + " hits", name: l))) } } }
+        let decades = scope == .decades
+        return labels.map { l in
+            ExploreDirectoryItem(id: l, title: l, subtitle: nil, kind: .era) {
+                let search = { hub.open(.genre(MusicBrowseGenre(id: "search:" + l + " hits", name: l))) }
+                // "1990s" has an "s" to drop; a plain year is not a decade, so it goes straight to the search.
+                if decades, let decade = Int(l.dropLast()) { model.openDecade(decade, fallback: search) } else { search() }
+            }
+        }
     }
 
     var body: some View {
@@ -309,7 +316,7 @@ struct ExploreCountryList: View {
                         }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                     }.buttonStyle(.plain).atlas("control.music.exploreWorldwideCountry")
                     Button { model.togglePin(region: code) } label: { Image(systemName: model.pins.regions.contains(code) ? "pin.fill" : "pin") }
-                        .buttonStyle(.plain).foregroundStyle(ColorTokens.textSecondary).atlas("control.music.explorePinRegion").accessibilityLabel(model.pins.regions.contains(code) ? Localized.string("Unpin %@", MusicDiscoveryRegion.name(code)) : Localized.string("Pin %@", MusicDiscoveryRegion.name(code)))
+                        .buttonStyle(.plain).foregroundStyle(ColorTokens.textSecondary).frame(minWidth: MusicTokens.hitTarget, minHeight: MusicTokens.hitTarget).contentShape(Rectangle()).atlas("control.music.explorePinRegion").accessibilityLabel(model.pins.regions.contains(code) ? Localized.string("Unpin %@", MusicDiscoveryRegion.name(code)) : Localized.string("Pin %@", MusicDiscoveryRegion.name(code)))
                 }
                 .padding(.horizontal, MusicSpace.sm).padding(.vertical, 8).frame(minHeight: 56)
                 .background(RoundedRectangle(cornerRadius: MusicCorner.control, style: .continuous).fill(ColorTokens.surface))

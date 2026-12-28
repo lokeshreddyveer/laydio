@@ -107,6 +107,8 @@ final class MusicPlaylistFolderBook {
         let next = MusicPlaylistFolderRules.renaming(id, to: name, in: folders)
         if next != folders { folders = next }
     }
+    /// Forgets every folder and removes the file (the privacy wipe).
+    func clear() { folders = []; store.delete() }
     func delete(_ id: UUID) { folders = MusicPlaylistFolderRules.deleting(id, from: folders) }
     func move(_ playlist: UUID, to folder: UUID?) {
         let next = MusicPlaylistFolderRules.moving(playlist, to: folder, in: folders)

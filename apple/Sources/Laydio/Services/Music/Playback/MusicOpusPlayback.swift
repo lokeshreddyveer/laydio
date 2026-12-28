@@ -117,6 +117,9 @@ final class MusicOpusPlayback {
     /// The system can decode Opus.
     static var isAvailable: Bool { MusicOpusDecoder.isAvailable }
 
+    /// Whether a configuration-change notification came from this object's own engine.
+    func owns(_ id: ObjectIdentifier) -> Bool { id == ObjectIdentifier(engine) }
+
     #if os(macOS)
     /// Points this backend's output at the device with this uid (nil is the system output). False when it would not open.
     @discardableResult func setOutputDevice(uid: String?) -> Bool { MusicCoreAudioOutputs.assign(uid: uid, to: engine) }

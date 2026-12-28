@@ -28,7 +28,8 @@ struct MusicLyricsStrip: View {
     /// Changes when lyrics for the playing song become available.
     /// Changes when the song changes and also when the lyrics change under the same song (another source, an edit): a translation or reading made for other lines must be made again.
     private var foundKey: String? { lyrics.map { l in "\(track?.uid ?? "")|\(l.providerID)|\(l.synced?.count ?? 0)|\(l.plain?.count ?? 0)|\(l.revision ?? 0)" } }
-    private var scale: Double { MusicLyricsPrefs.textSteps[min(MusicLyricsPrefs.textSteps.count - 1, max(0, textStep))] }
+    @ScaledMetric(relativeTo: .body) private var dynamicType: CGFloat = 1
+    private var scale: Double { MusicLyricsPrefs.textSteps[min(MusicLyricsPrefs.textSteps.count - 1, max(0, textStep))] * MusicDynamicTypeScale.factor(dynamicType) }
 
     @Environment(\.musicTint) private var tint
     @Environment(\.colorSchemeContrast) private var contrast

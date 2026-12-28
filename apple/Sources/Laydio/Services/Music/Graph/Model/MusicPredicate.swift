@@ -25,7 +25,7 @@ enum MusicPredicate: Int, Codable, Sendable, CaseIterable, Hashable {
     case influencedBy         // person/group to person/group  (a source states the influence)
     case samples              // recording to the recording or release it samples (A contains material from B); never a remix, cover or influence
     case samplesArtist        // recording to the artist it samples, when the original recording is not known
-    case inFranchise          // film/series to the franchise (a series entity) a source says it is part of
+    case inFranchise          // film to the franchise (a series entity) a source says it is part of
 
     /// The owner-facing name of the stored direction.
     var label: String {
@@ -108,7 +108,7 @@ enum MusicPredicate: Int, Codable, Sendable, CaseIterable, Hashable {
         case .influencedBy: return agent.contains(s) && agent.contains(o)
         case .samples: return [.recording, .track].contains(s) && [.recording, .track, .release, .album].contains(o)
         case .samplesArtist: return [.recording, .track].contains(s) && agent.contains(o)
-        case .inFranchise: return [.film, .series].contains(s) && o == .series && s != o || s == .film && o == .series
+        case .inFranchise: return s == .film && o == .series
         case .playlistContains: return s == .playlist && [.recording, .track].contains(o)
         case .relatedAlbum: return [.album, .release].contains(s) && [.album, .release].contains(o)
         case .inLanguage: return o == .language && s != o

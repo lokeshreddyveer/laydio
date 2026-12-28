@@ -134,9 +134,10 @@ final class YouTubeMusicAccountStore: @unchecked Sendable {
     @discardableResult
     func upsert(cookieHeader: String, visitorData: String?, identity: YTMIdentity?) -> YTMAccountRecord? {
         guard let id = Self.accountID(forCookieHeader: cookieHeader) else { return nil }
-        secrets.set(cookieHeader, for: Self.cookieKey(id))
-        if let v = visitorData, !v.isEmpty { secrets.set(v, for: Self.visitorKey(id)) }
+        // The secrets and the row change together under one lock, so a removal cannot slip in between and leave a cookie with no row.
         let rec: YTMAccountRecord = lock.withLock {
+            secrets.set(cookieHeader, for: Self.cookieKey(id))
+            if let v = visitorData, !v.isEmpty { secrets.set(v, for: Self.visitorKey(id)) }
             if let i = file.accounts.firstIndex(where: { $0.id == id }) {
                 file.accounts[i].identity = identity
                 persistLocked()
@@ -152,13 +153,18 @@ final class YouTubeMusicAccountStore: @unchecked Sendable {
 
     /// Stores rotated cookies for a known account only (a late write for a removed row must not bring it back).
     func updateCookie(id: String, header: String) {
-        guard record(id) != nil else { return }
-        secrets.set(header, for: Self.cookieKey(id))
+        lock.withLock {
+            guard file.accounts.contains(where: { $0.id == id }) else { return }
+            secrets.set(header, for: Self.cookieKey(id))
+        }
     }
 
     func updateVisitor(id: String, value: String) {
-        guard record(id) != nil, !value.isEmpty else { return }
-        secrets.set(value, for: Self.visitorKey(id))
+        guard !value.isEmpty else { return }
+        lock.withLock {
+            guard file.accounts.contains(where: { $0.id == id }) else { return }
+            secrets.set(value, for: Self.visitorKey(id))
+        }
     }
 
     func updateIdentity(id: String, _ identity: YTMIdentity?) {
@@ -183,9 +189,9 @@ final class YouTubeMusicAccountStore: @unchecked Sendable {
             file.accounts.removeAll { $0.id == id }
             if file.activeID == id { file.activeID = nil }
             persistLocked()
+            secrets.remove(Self.cookieKey(id))
+            secrets.remove(Self.visitorKey(id))
         }
-        secrets.remove(Self.cookieKey(id))
-        secrets.remove(Self.visitorKey(id))
     }
 
     func removeAll() { for r in list() { remove(r.id) } }
@@ -202,7 +208,8 @@ final class YouTubeMusicAccountStore: @unchecked Sendable {
         file = f
         // A row whose credential is gone cannot sign in; drop it so the menu never offers a dead entry.
         let before = file.accounts.count
-        file.accounts.removeAll { secrets.get(Self.cookieKey($0.id)) == nil }
+        // Only a Keychain that answered "not there" drops the row; one that could not be asked (locked, denied) keeps every account.
+        file.accounts.removeAll { secrets.exists(Self.cookieKey($0.id)) == false }
         if let a = file.activeID, !file.accounts.contains(where: { $0.id == a }) { file.activeID = nil }
         if file.version < Self.currentVersion { file.version = Self.currentVersion }
         if file.accounts.count != before || f.version < Self.currentVersion { persistLocked() }

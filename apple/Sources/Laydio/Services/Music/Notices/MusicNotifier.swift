@@ -115,6 +115,8 @@ final class MusicNotifier {
     }
 
     func save() { state.inbox = inbox; store.save(state) }
+    /// Writes the inbox now instead of after the save delay (before the app goes to the background or quits).
+    func flush() { store.flush() }
 
     /// Every banner the app shows is also kept in the inbox, so a message that went by while someone looked away can be read later. Quiet ones (a plain confirmation) arrive already read.
     func recordToast(_ t: Toast) {

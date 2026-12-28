@@ -46,6 +46,10 @@ final class MusicLyricsEditorModel {
     @ObservationIgnored private var sample: (position: Double, wall: Double, speed: Double, paused: Bool) = (0, 0, 1, true)
     @ObservationIgnored private var wasReady = false
     @ObservationIgnored private var restoredBanner = false
+    /// Set while a draft is being sent or thrown away, so the draft file that was just deleted is not written again.
+    @ObservationIgnored private var draftsPaused = false
+    /// The text a discard went back to: it is not saved as a draft again until the person changes it.
+    @ObservationIgnored private var untouchedStart: MusicLyricsDraft?
 
     init(track: MusicTrack, videoID: String, player: MusicPlayer, start: MusicLyricsDraft, drafts: MusicLyricsDraftStore = MusicLyricsDraftStore(directory: MusicLyricsDraftStore.defaultDirectory()),
          client: MusicLyricsSubmissionClient = MusicLyricsSubmissionClient()) {
@@ -84,6 +88,7 @@ final class MusicLyricsEditorModel {
 
     private func scheduleSave() {
         saveTask?.cancel()
+        if draftsPaused || draft == untouchedStart { return }
         let snapshot = draft, store = drafts
         saveTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: 400_000_000)
@@ -95,11 +100,12 @@ final class MusicLyricsEditorModel {
         wasReady = ready
     }
 
-    func saveNow() { saveTask?.cancel(); try? drafts.save(draft) }
+    func saveNow() { saveTask?.cancel(); if !draftsPaused, draft != untouchedStart { try? drafts.save(draft) } }
 
     func discardDraft(restoringTo start: MusicLyricsDraft) {
+        saveTask?.cancel()
         drafts.delete(videoID: videoID)
-        draft = start; banner = nil; pass = nil; selectedID = start.lines.first?.id
+        draft = start; untouchedStart = start; banner = nil; pass = nil; selectedID = start.lines.first?.id
     }
 
     // MARK: selection and passes
@@ -222,6 +228,8 @@ final class MusicLyricsEditorModel {
         do {
             let r = try await client.submit(filedID: videoID, lines: draft.buildLines(), title: track.title, artist: track.artistLine, album: track.album?.title,
                                             durationSeconds: track.durationMs > 0 ? Int((Double(track.durationMs) / 1000).rounded()) : nil, baseRevision: base)
+            // Sent: the draft is finished, so it stays deleted (closing the editor must not save it again).
+            draftsPaused = true; saveTask?.cancel()
             drafts.delete(videoID: videoID)
             send = .done(r)
         } catch let e as MusicLyricsSubmissionError { send = .failed(e) } catch { send = .failed(.unavailable) }

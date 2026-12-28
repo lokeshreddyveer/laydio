@@ -287,7 +287,10 @@ struct MusicPlaylistImportSheet: View {
     private func load() async {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        guard let data = try? Data(contentsOf: url), data.count < 20_000_000 else { phase = .failed; return }
+        // The size is asked before anything is read, and the read is off the main thread: a huge or not-yet-downloaded file must not stall the window.
+        guard MusicPlaylistFileLimit.accepts(size: (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) else { phase = .failed; return }
+        let source = url
+        guard let data = await Task.detached(priority: .userInitiated, operation: { try? Data(contentsOf: source) }).value, MusicPlaylistFileLimit.accepts(size: data.count) else { phase = .failed; return }
         let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) ?? ""
         let parsed: MusicPlaylistFile
         switch MusicPlaylistFileFormat.detect(fileName: url.lastPathComponent, text: text) {
@@ -308,4 +311,9 @@ struct MusicPlaylistImportSheet: View {
         MusicDebugLog.log("playlist", "import found \(found.count) of \(parsed.entries.count)")
         phase = .done
     }
+}
+
+enum MusicPlaylistFileLimit {
+    static let maxBytes = 20_000_000
+    static func accepts(size: Int) -> Bool { size < maxBytes }
 }

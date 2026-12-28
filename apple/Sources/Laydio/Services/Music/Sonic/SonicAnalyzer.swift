@@ -11,7 +11,9 @@ enum SonicAnalyzer {
     enum Failure: Error, Equatable, Sendable { case unreadable, tooShort }
 
     static func analyse(_ url: URL) async throws -> SonicProfile {
-        try await Task.detached(priority: .background) { try run(url) }.value
+        // The analysis checks for cancellation between blocks, but only a cancel passed on to the detached task reaches it.
+        let work = Task.detached(priority: .background) { try run(url) }
+        return try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
     }
 
     /// Decodes up to `maxSeconds` of the file to mono Float at the analysis rate.

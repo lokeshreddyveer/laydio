@@ -156,11 +156,12 @@ struct ExploreSpecialtyPage: View {
         Task {
             do {
                 let p = try await model.catalogueLoader(q, .artists)
-                guard role == chosen else { roleLoading = false; return }
+                guard role == chosen else { roleLoading = false; loadRole(more: false); return }   // the choice moved on while this loaded: ask again for the new one
                 artists = more ? artists + p.artists.filter { a in !artists.contains { $0.id == a.id } } : p.artists
                 roleFinished = p.artists.count < ExploreCatalogue.pageSize
             } catch { if role == chosen { roleFailed = !more; roleFinished = true } }
             roleLoading = false
+            if role != chosen { loadRole(more: false) }
         }
     }
 
@@ -199,11 +200,12 @@ struct ExploreSpecialtyPage: View {
         Task {
             do {
                 let p = try await model.catalogueLoader(q, .instruments)
-                guard token == (family ?? "") + "|" + instrumentQuery else { instrumentsLoading = false; return }
+                guard token == (family ?? "") + "|" + instrumentQuery else { instrumentsLoading = false; loadInstruments(more: false); return }
                 instruments = more ? instruments + p.entities.filter { e in !instruments.contains { $0.id == e.id } } : p.entities
                 instrumentsFinished = p.entities.count < 100
             } catch { if token == (family ?? "") + "|" + instrumentQuery { instrumentsFailed = !more; instrumentsFinished = true } }
             instrumentsLoading = false
+            if token != (family ?? "") + "|" + instrumentQuery { loadInstruments(more: false) }
         }
     }
 }

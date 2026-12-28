@@ -45,7 +45,7 @@ struct MusicRagaSheet: View {
             else if groups.isEmpty {
                 Text(Localized.string("The raga list could not be loaded. Check your connection and try again.")).musicText(.secondary).foregroundStyle(ColorTokens.textTertiary).padding(.vertical, MusicSpace.lg)
             } else {
-                HStack(alignment: .top, spacing: MusicSpace.md) { ragaList.frame(width: 220); songList }
+                MusicSplitPane { ragaList } detail: { songList }
             }
         }
         .padding(MusicSpace.lg)

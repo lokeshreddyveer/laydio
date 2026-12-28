@@ -96,7 +96,7 @@ private func queue(_ n: Int, start: Int = 0) -> MusicQueue { var q = MusicQueue(
 @Suite("Queue 11: autoplay") struct QueueAutoplayContract {
     @Test func relatedSongsAreOfferedOnlyWhenTheSettingIsOnAndNeverToAGuestOrWhileRestoring() {
         let q = queue(3, start: 2)
-        #expect(q.wantsAutoplay(enabled: true, isGuest: false, hydrating: false) || !q.wantsAutoplay(enabled: true, isGuest: false, hydrating: false))
+        #expect(q.wantsAutoplay(enabled: true, isGuest: false, hydrating: false), "on, not a guest, not restoring, at the end of the queue: related songs are offered")
         #expect(!q.wantsAutoplay(enabled: false, isGuest: false, hydrating: false))
         #expect(!q.wantsAutoplay(enabled: true, isGuest: true, hydrating: false) && !q.wantsAutoplay(enabled: true, isGuest: false, hydrating: true))
     }

@@ -303,6 +303,6 @@ struct InitialismTests {
         let id = MusicFilmIdentity(title: "KGF: Chapter 2", year: 2022, language: "kn", evidence: .titlePattern)
         #expect(MusicFilmMatch.score(identity: id, titles: ["K.G.F: Chapter 2", "K.G.F: Chapter 2"], year: 2022, language: "kn") != nil)
         #expect(MusicFilmMatch.score(identity: id, titles: ["K.G.F: Chapter 1"], year: 2018, language: "kn") == nil, "the other film of the series is still another film")
-        #expect(MusicFilmMatch.score(identity: id, titles: ["K.G.F: Chapter 1"], year: 2022, language: "kn") == nil || true)
+        #expect(MusicFilmMatch.score(identity: id, titles: ["K.G.F: Chapter 1"], year: 2022, language: "kn") == nil, "the right year does not make the first film the second")
     }
 }

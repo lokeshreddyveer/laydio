@@ -124,7 +124,7 @@ enum MusicLyricsEnvelope {
         for row in text.split(whereSeparator: \.isNewline) {
             guard let m = row.range(of: #"^\s*\[(\d+),(\d+)\]"#, options: .regularExpression) else { continue }
             let head = String(row[m]).trimmingCharacters(in: CharacterSet(charactersIn: "[] \t")).split(separator: ",")
-            guard head.count == 2, let start = Int64(head[0]), let dur = Int64(head[1]) else { continue }
+            guard head.count == 2, let start = Int64(head[0]), let dur = Int64(head[1]), start < 1_000_000_000_000, dur < 1_000_000_000_000 else { continue }
             let body = String(row[m.upperBound...])
             let suffix = runs(body, prefixStyle: false), prefix = runs(body, prefixStyle: true)
             let chosen = suffix.reduce(0) { $0 + $1.text.count } >= prefix.reduce(0) { $0 + $1.text.count } ? suffix : prefix
@@ -145,7 +145,7 @@ enum MusicLyricsEnvelope {
         let matches = re.matches(in: body, range: NSRange(location: 0, length: ns.length))
         var out: [MusicLyricWord] = []
         for (i, m) in matches.enumerated() {
-            guard let st = Int64(ns.substring(with: m.range(at: 1))), let du = Int64(ns.substring(with: m.range(at: 2))) else { continue }
+            guard let st = Int64(ns.substring(with: m.range(at: 1))), let du = Int64(ns.substring(with: m.range(at: 2))), st < 1_000_000_000_000, du < 1_000_000_000_000 else { continue }
             let textRange: NSRange
             if prefixStyle {
                 let from = m.range.upperBound

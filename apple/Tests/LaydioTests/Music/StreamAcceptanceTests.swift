@@ -613,7 +613,7 @@ private struct RaceAudio: MusicAudioProvider {
 @MainActor
 private func registry(_ ps: [RaceAudio]) throws -> MusicRegistry {
     let suite = "music.test." + UUID().uuidString
-    let d = try #require(UserDefaults(suiteName: suite))
+    let d = try #require(TestDefaults.make(suite))
     d.removePersistentDomain(forName: suite)
     let r = MusicRegistry(defaults: d)
     for p in ps { r.register(p); r.setEnabled(true, id: p.info.id) }

@@ -32,6 +32,8 @@ enum LiveRadioEngineEvent: Equatable, Sendable {
     private var status: NSKeyValueObservation?
     private var tokens: [NSObjectProtocol] = []
     private var item: AVPlayerItem?
+    /// Counts loaded items, so an event queued for an item that was since replaced or stopped is dropped.
+    private var generation = 0
     var onEvent: ((LiveRadioEngineEvent) -> Void)?
 
     override init() {
@@ -40,9 +42,11 @@ enum LiveRadioEngineEvent: Equatable, Sendable {
         control = player.observe(\.timeControlStatus, options: [.new]) { [weak self] p, _ in
             let s = p.timeControlStatus
             Task { @MainActor [weak self] in
+                // A status that is no longer the player's own (it changed again, or the player was stopped meanwhile) is old news.
+                guard let self, self.player.timeControlStatus == s else { return }
                 switch s {
-                case .playing: self?.onEvent?(.playing)
-                case .waitingToPlayAtSpecifiedRate: self?.onEvent?(.buffering)
+                case .playing: self.onEvent?(.playing)
+                case .waitingToPlayAtSpecifiedRate: self.onEvent?(.buffering)
                 default: break
                 }
             }
@@ -51,6 +55,8 @@ enum LiveRadioEngineEvent: Equatable, Sendable {
 
     func load(_ url: URL) {
         clearItem()
+        generation += 1
+        let mine = generation
         let item = AVPlayerItem(url: url)
         item.preferredForwardBufferDuration = 8
         let output = AVPlayerItemMetadataOutput(identifiers: nil)
@@ -58,21 +64,21 @@ enum LiveRadioEngineEvent: Equatable, Sendable {
         item.add(output)
         status = item.observe(\.status, options: [.new]) { [weak self] it, _ in
             guard it.status == .failed else { return }
-            Task { @MainActor [weak self] in self?.onEvent?(.failed) }
+            Task { @MainActor [weak self] in if self?.generation == mine { self?.onEvent?(.failed) } }
         }
         let nc = NotificationCenter.default
         tokens.append(nc.addObserver(forName: AVPlayerItem.failedToPlayToEndTimeNotification, object: item, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.onEvent?(.failed) }
+            MainActor.assumeIsolated { if self?.generation == mine { self?.onEvent?(.failed) } }
         })
         tokens.append(nc.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification, object: item, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.onEvent?(.ended) }
+            MainActor.assumeIsolated { if self?.generation == mine { self?.onEvent?(.ended) } }
         })
         self.item = item
         player.replaceCurrentItem(with: item)
     }
 
     func play() { player.play() }
-    func stop() { player.pause(); clearItem(); player.replaceCurrentItem(with: nil) }
+    func stop() { generation += 1; player.pause(); clearItem(); player.replaceCurrentItem(with: nil) }
     func setVolume(_ v: Float) { player.volume = v }
 
     private func clearItem() {

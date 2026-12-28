@@ -165,7 +165,7 @@ struct MusicHandoffTests {
 
     @Test func aPlayerCarriesOnFromAnotherDevicesQueue() {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("handoff-" + UUID().uuidString, isDirectory: true)
-        let hub = MusicHub(directory: dir, defaults: UserDefaults(suiteName: "handoff-" + UUID().uuidString)!)
+        let hub = MusicHub(directory: dir, defaults: TestDefaults.make("handoff-" + UUID().uuidString)!)
         let snap = MusicQueue.Snapshot(tracks: [track("a"), track("b"), track("c")], index: 1, shuffle: false, repeatMode: .off, position: 40)
         hub.player.continueFromHandoff(snap, position: 40)
         #expect(hub.player.queue.map(\.title) == ["a", "b", "c"])
@@ -175,7 +175,7 @@ struct MusicHandoffTests {
 
     @Test func theSenderGivesNothingWhenNothingIsLoaded() {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("handoff-" + UUID().uuidString, isDirectory: true)
-        let hub = MusicHub(directory: dir, defaults: UserDefaults(suiteName: "handoff-" + UUID().uuidString)!)
+        let hub = MusicHub(directory: dir, defaults: TestDefaults.make("handoff-" + UUID().uuidString)!)
         #expect(hub.player.handoffSnapshot() == nil)
     }
 }

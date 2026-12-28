@@ -86,15 +86,21 @@ struct MusicRoomRoster: Sendable {
 
 @MainActor
 private final class RoomHostSession {
-    enum Phase { case hello, auth, pending, member }
+    enum Phase { case hello, share, auth, pending, member }
     let transport: MusicRemoteTransport
     var phase = Phase.hello
     var guestID = ""
     var guestName = ""
     var code: String?
+    var exchange: MusicPake.Exchange?
+    var binding = Data()
+    var address = ""
+    var holdsSlot = false
     var sealer: MusicRemoteSealer?
     var opener: MusicRemoteSealer?
     var limiter = MusicRemoteRateLimiter(limit: MusicRoomLimits.messagesPerSecond)
+    /// Songs this guest may put straight into the queue (party mode): a few at a time, not a flood.
+    var partyAdds = MusicWindowLimiter(limit: 3, window: 30)
     var timeout: Task<Void, Never>?
     init(transport: MusicRemoteTransport) { self.transport = transport }
 }
@@ -119,9 +125,13 @@ final class MusicRoomHost {
     @ObservationIgnored private let wallClock: @MainActor () -> Date
     @ObservationIgnored private let uptime: @MainActor () -> Double
     @ObservationIgnored private var listener: NWListener?
+    /// Tests listen on the loopback interface only and do not advertise; the port they connect to is read here once the listener is ready.
+    @ObservationIgnored var loopbackOnly = false
+    @ObservationIgnored private(set) var listeningPort: UInt16?
     @ObservationIgnored private var sessions: [ObjectIdentifier: RoomHostSession] = [:]
     @ObservationIgnored private var roster = MusicRoomRoster()
     @ObservationIgnored private var codeGuard = MusicPairingGuard()
+    @ObservationIgnored private var gate = MusicHandshakeGate()
     @ObservationIgnored private var tracker = MusicRoomAnchorTracker()
     @ObservationIgnored private var lastQueueKeys: [String] = []
     @ObservationIgnored private var heartbeat: Task<Void, Never>?
@@ -141,13 +151,16 @@ final class MusicRoomHost {
         error = nil
         roomName = deviceName
         do {
-            let l = try NWListener(using: MusicRemoteNetwork.tcpParameters())
-            l.service = NWListener.Service(name: deviceName, type: MusicRoomLimits.serviceType, domain: nil,
-                                           txtRecord: NWTXTRecord(["id": deviceID(), MusicRoomLimits.txtFlagKey: "1", "v": String(MusicRoomLimits.version)]))
+            let params = MusicRemoteNetwork.tcpParameters()
+            if loopbackOnly { params.requiredInterfaceType = .loopback }
+            let l = try NWListener(using: params)
+            if !loopbackOnly { l.service = NWListener.Service(name: deviceName, type: MusicRoomLimits.serviceType, domain: nil,
+                                           txtRecord: NWTXTRecord(["id": deviceID(), MusicRoomLimits.txtFlagKey: "1", "v": String(MusicRoomLimits.version)])) }
             l.newConnectionHandler = { [weak self] connection in MainActor.assumeIsolated { self?.accept(connection) } }
             l.stateUpdateHandler = { [weak self] state in
                 MainActor.assumeIsolated {
                     guard let self else { return }
+                    if case .ready = state { self.listeningPort = l.port?.rawValue }
                     if case .failed = state {
                         self.error = "The room could not start listening. Check that Local Network access is allowed in System Settings."
                         self.close()
@@ -266,9 +279,15 @@ final class MusicRoomHost {
     // MARK: connections
 
     private func accept(_ connection: NWConnection) {
-        guard isOpen, sessions.count < MusicRoomLimits.maxGuests * 2 else { connection.cancel(); return }
+        // Handshakes in flight have their own budget, so idle sockets cannot fill the table ahead of real guests.
+        let handshaking = sessions.values.filter { $0.phase == .hello || $0.phase == .share || $0.phase == .auth }.count
+        guard isOpen, MusicHandshakeGate.hasRoom(handshaking: handshaking, established: sessions.count - handshaking, maxHandshakes: MusicRoomLimits.maxGuests, maxEstablished: MusicRoomLimits.maxGuests + 1) else { connection.cancel(); return }
+        let address = MusicRemoteAddressKey.of(connection.endpoint) ?? "unknown"
+        guard gate.admit(address: address, now: ProcessInfo.processInfo.systemUptime) else { connection.cancel(); return }
         let transport = MusicRemoteTransport(connection: connection)
         let s = RoomHostSession(transport: transport)
+        s.address = address
+        s.holdsSlot = true
         sessions[ObjectIdentifier(s)] = s
         transport.onFrame = { [weak self, weak s] frame in
             guard let self, let s else { return }
@@ -280,12 +299,19 @@ final class MusicRoomHost {
         }
         s.timeout = Task { [weak s] in
             try? await Task.sleep(nanoseconds: 10 * 1_000_000_000)
-            if let s, s.phase == .hello || s.phase == .auth { s.transport.close(.timedOut) }
+            if let s, s.phase == .hello || s.phase == .share || s.phase == .auth { s.transport.close(.timedOut) }
         }
         transport.start()
     }
 
+    private func releaseSlot(_ s: RoomHostSession) {
+        guard s.holdsSlot else { return }
+        s.holdsSlot = false
+        gate.release(address: s.address)
+    }
+
     private func dropped(_ s: RoomHostSession) {
+        releaseSlot(s)
         s.timeout?.cancel()
         sessions[ObjectIdentifier(s)] = nil
         guard !s.guestID.isEmpty, s.phase == .member || s.phase == .pending else { return }
@@ -301,6 +327,7 @@ final class MusicRoomHost {
     private func handle(_ frame: Data, in s: RoomHostSession) {
         switch s.phase {
         case .hello: handleHello(frame, s)
+        case .share: handleShare(frame, s)
         case .auth: handleAuth(frame, s)
         case .pending, .member: handleActive(frame, s)
         }
@@ -312,7 +339,14 @@ final class MusicRoomHost {
     }
 
     private func handleHello(_ frame: Data, _ s: RoomHostSession) {
-        guard let hello = try? MusicRoomHello.decode(frame), hello.error == nil else { s.transport.close(.malformed("hello")); return }
+        let hello: MusicRoomHello
+        do { hello = try MusicRoomHello.decode(frame) } catch MusicRoomError.unsupportedVersion {
+            // A device that speaks the earlier version is told to update, in words it can show, and nothing else is ever sent to it.
+            s.transport.send(MusicRoomHello.refusalForVersionOne())
+            s.transport.close(nil)
+            return
+        } catch { s.transport.close(.malformed("hello")); return }
+        guard hello.error == nil, hello.publicKey.isEmpty else { s.transport.close(.malformed("hello")); return }
         let now = wallClock()
         codeGuard.refresh(now: now); publishCode()
         if codeGuard.isLocked(now: now) { refuse(s, .locked); return }
@@ -321,16 +355,24 @@ final class MusicRoomHost {
         s.guestID = hello.deviceID
         s.guestName = MusicRoomSanitizer.text(hello.name, max: MusicRoomLimits.maxName)
         s.code = code
-        let mine = MusicRemoteHandshake.newKeyPair()
         let nonce = MusicRemoteHandshake.randomNonce()
-        let reply = MusicRoomHello(deviceID: deviceID(), name: deviceName, publicKey: mine.publicKey.rawRepresentation, nonce: nonce)
-        guard let keys = try? MusicRoomHandshake.derive(privateKey: mine, peerPublic: hello.publicKey, code: code, guestNonce: hello.nonce,
-                                                        hostNonce: nonce, guestPublic: hello.publicKey, hostPublic: mine.publicKey.rawRepresentation),
-              let data = try? JSONEncoder().encode(reply) else { s.transport.close(.authenticationFailed); return }
+        guard let exchange = try? MusicRoomHandshake.exchange(code: code, guestID: hello.deviceID, hostID: deviceID(), guestNonce: hello.nonce, hostNonce: nonce),
+              let data = try? JSONEncoder().encode(MusicRoomHello(deviceID: deviceID(), name: deviceName, publicKey: exchange.share, nonce: nonce))
+        else { s.transport.close(.authenticationFailed); return }
+        s.exchange = exchange
+        s.phase = .share
+        s.transport.send(data)
+    }
+
+    /// The guest's half of the exchange: from here both sides hold the same keys only if they used the same code.
+    private func handleShare(_ frame: Data, _ s: RoomHostSession) {
+        guard let exchange = s.exchange, let share = try? MusicRoomShare.decode(frame),
+              let keys = try? MusicRoomHandshake.keys(exchange, peerShare: share.publicKey, guest: false) else { s.transport.close(.authenticationFailed); return }
+        s.exchange = nil
+        s.binding = keys.binding
         s.sealer = MusicRemoteSealer(key: keys.hostToGuest)
         s.opener = MusicRemoteSealer(key: keys.guestToHost)
         s.phase = .auth
-        s.transport.send(data)
     }
 
     private func handleAuth(_ frame: Data, _ s: RoomHostSession) {
@@ -339,7 +381,8 @@ final class MusicRoomHost {
         do {
             guard let plain = try s.opener?.open(frame) else { throw MusicRoomError.authenticationFailed }
             join = try MusicRoomMessage.decode(plain)
-            guard join.kind == .join, let id = join.id, id == s.guestID else { throw MusicRoomError.authenticationFailed }
+            // The guest must hold the key its id was made from, and must have signed this very run of the handshake.
+            guard join.kind == .join, join.id == s.guestID, MusicRoomHandshake.verifiesJoin(join, binding: s.binding, hostID: deviceID()) else { throw MusicRoomError.authenticationFailed }
             // The code must still be the live one: it may have expired or changed while this guest was typing.
             codeGuard.refresh(now: now)
             guard codeGuard.activeCode(now: now) == s.code else { throw MusicRoomError.authenticationFailed }
@@ -350,6 +393,7 @@ final class MusicRoomHost {
             return
         }
         s.guestName = join.name ?? s.guestName
+        releaseSlot(s)
         // The same guest coming back replaces the old connection.
         for other in sessions.values where other !== s && other.guestID == s.guestID && other.phase != .hello { other.transport.close(nil) }
         switch roster.requestJoin(id: s.guestID, name: s.guestName) {
@@ -388,6 +432,7 @@ final class MusicRoomHost {
             s.transport.close(nil)
         case .suggest:
             guard s.phase == .member, let t = message.track, let ref = message.ref else { strike(s); return }
+            if MusicListeningModes.profile.guestsMayQueue, !s.partyAdds.allow(at: ProcessInfo.processInfo.systemUptime) { return }
             if roster.suggest(from: s.guestID, suggestionID: ref, track: t) != nil {
                 // Party mode: a guest's song joins the queue at once (the per-guest limit still applies); otherwise the host decides.
                 if MusicListeningModes.profile.guestsMayQueue { approveSuggestion(ref) } else { publish() }

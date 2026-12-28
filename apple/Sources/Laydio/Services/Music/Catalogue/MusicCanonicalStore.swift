@@ -23,6 +23,11 @@ final class MusicCanonicalStore: @unchecked Sendable {
     private var byCover: [String: String] = [:]
     private var loaded = false
     private var dirty = false
+    private var generation = 0
+    private var flushSeq = 0
+    private var writtenSeq = 0   // guarded by writeLock
+    /// Test hook: runs after a snapshot is taken and before it is written.
+    var beforeWrite: (@Sendable () -> Void)?
     private var saveScheduled = false
     private let io = DispatchQueue(label: "music.catalogue.store", qos: .utility)
     private let writeLock = NSLock()
@@ -123,21 +128,29 @@ final class MusicCanonicalStore: @unchecked Sendable {
     func clear() {
         lock.withLock {
             entries = [:]; byUID = [:]; byISRC = [:]; byTwin = [:]; byCover = [:]; loaded = true; dirty = false
+            generation &+= 1   // a write that took its snapshot before this must not bring the file back
         }
         writeLock.withLock { try? FileManager.default.removeItem(at: file) }
     }
 
     /// Writes pending changes now (the app does this on a timer; tests call it).
     func flush() {
-        let data: Data? = lock.withLock {
+        let snapshot: (data: Data, generation: Int, seq: Int)? = lock.withLock {
             guard dirty else { return nil }
             dirty = false
             let list = entries.values.sorted { $0.key < $1.key }
             let enc = JSONEncoder(); enc.dateEncodingStrategy = .secondsSince1970
-            return try? enc.encode(list)
+            guard let d = try? enc.encode(list) else { return nil }
+            flushSeq += 1
+            return (d, generation, flushSeq)
         }
-        guard let data else { return }
+        guard let snapshot else { return }
+        let data = snapshot.data
+        beforeWrite?()
         writeLock.withLock {
+            // Snapshots reach the file in the order they were taken, and none survives a clear().
+            guard snapshot.seq > writtenSeq, lock.withLock({ generation }) == snapshot.generation else { return }
+            writtenSeq = snapshot.seq
             try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
             try? data.write(to: file, options: .atomic)
         }

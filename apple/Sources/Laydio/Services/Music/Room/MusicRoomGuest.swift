@@ -51,10 +51,15 @@ final class MusicRoomDiscovery {
 
     /// Only services that carry the room flag; a plain Devices listener is not a room.
     nonisolated static func room(from r: NWBrowser.Result) -> MusicPeer? {
-        guard case .service(let name, _, _, _) = r.endpoint, case .bonjour(let txt) = r.metadata, txt[MusicRoomLimits.txtFlagKey] == "1" else { return nil }
+        guard case .service(let name, _, _, _) = r.endpoint, case .bonjour(let record) = r.metadata else { return nil }
+        return room(name: name, txt: record.dictionary, endpoint: r.endpoint)
+    }
+
+    nonisolated static func room(name: String, txt: [String: String], endpoint: NWEndpoint) -> MusicPeer? {
+        guard txt[MusicRoomLimits.txtFlagKey] == "1" else { return nil }
         var id = name
         if let v = txt["id"], !v.isEmpty, v.count <= MusicRoomLimits.maxName { id = v }
-        return MusicPeer(id: id, name: MusicRoomSanitizer.text(name, max: MusicRoomLimits.maxName), endpoint: r.endpoint)
+        return MusicPeer(id: id, name: MusicRoomSanitizer.text(name, max: MusicRoomLimits.maxName), endpoint: endpoint, version: txt["v"].flatMap { Int($0) })
     }
 
     private func apply(_ found: [MusicPeer]) {
@@ -89,7 +94,7 @@ final class MusicRoomGuest {
     private var transport: MusicRemoteTransport?
     private var sealer: MusicRemoteSealer?
     private var opener: MusicRemoteSealer?
-    private var key: Curve25519.KeyAgreement.PrivateKey?
+    private let proof: @MainActor (Data, String) -> (key: Data, sig: Data)?
     private var nonce = Data()
     private var code = ""
     private var timeout: Task<Void, Never>?
@@ -99,17 +104,20 @@ final class MusicRoomGuest {
     private var pingsSent = 0
     private var finalReason: MusicRoomError?
 
-    init(deviceID: String, name: String, uptime: @escaping @MainActor () -> Double = { ProcessInfo.processInfo.systemUptime }) {
-        self.deviceID = deviceID; self.name = name; self.uptime = uptime
+    init(deviceID: String, name: String, proof: @escaping @MainActor (Data, String) -> (key: Data, sig: Data)?,
+         uptime: @escaping @MainActor () -> Double = { ProcessInfo.processInfo.systemUptime }) {
+        self.deviceID = deviceID; self.name = name; self.proof = proof; self.uptime = uptime
     }
 
     // MARK: connecting
+
+    /// The id the chosen room advertised. When set, a host that answers with another id is not the room that was picked.
+    var expectedHostID: String?
 
     func connect(to endpoint: NWEndpoint, code: String) {
         guard phase == .idle || phase == .closed else { return }
         guard let normalized = MusicRoomHandshake.normalizedCode(code) else { finish(.authenticationFailed); return }
         self.code = normalized
-        key = MusicRemoteHandshake.newKeyPair()
         nonce = MusicRemoteHandshake.randomNonce()
         finalReason = nil
         phase = .connecting
@@ -179,9 +187,9 @@ final class MusicRoomGuest {
     // MARK: handshake
 
     private func sendHello() {
-        guard phase == .connecting, let key else { return }
+        guard phase == .connecting else { return }
         phase = .handshaking
-        let hello = MusicRoomHello(deviceID: deviceID, name: name, publicKey: key.publicKey.rawRepresentation, nonce: nonce)
+        let hello = MusicRoomHello(deviceID: deviceID, name: name, publicKey: Data(), nonce: nonce)
         if let data = try? JSONEncoder().encode(hello) { transport?.send(data) }
     }
 
@@ -195,25 +203,30 @@ final class MusicRoomGuest {
     }
 
     private func handleHostHello(_ frame: Data) {
-        guard let hello = try? MusicRoomHello.decode(frame) else { fail(.malformed("hello")); return }
+        let hello: MusicRoomHello
+        do { hello = try MusicRoomHello.decode(frame) } catch { fail((error as? MusicRoomError) ?? .malformed("hello")); return }
         if hello.error != nil {
             // The host says why it refused; its words are shown as plain text by the session, so only the kind is kept.
             fail(Self.refusalKind(hello.error))
             return
         }
-        guard let key, let keys = try? MusicRoomHandshake.derive(privateKey: key, peerPublic: hello.publicKey, code: code, guestNonce: nonce,
-                                                                 hostNonce: hello.nonce, guestPublic: key.publicKey.rawRepresentation,
-                                                                 hostPublic: hello.publicKey) else { fail(.authenticationFailed); return }
+        if let expected = expectedHostID, hello.deviceID != expected { fail(.authenticationFailed); return }
+        guard hello.publicKey.count == 32,
+              let exchange = try? MusicRoomHandshake.exchange(code: code, guestID: deviceID, hostID: hello.deviceID, guestNonce: nonce, hostNonce: hello.nonce),
+              let keys = try? MusicRoomHandshake.keys(exchange, peerShare: hello.publicKey, guest: true),
+              let share = try? JSONEncoder().encode(MusicRoomShare(publicKey: exchange.share)),
+              let proved = proof(keys.binding, hello.deviceID) else { fail(.authenticationFailed); return }
+        transport?.send(share)
         sealer = MusicRemoteSealer(key: keys.guestToHost)
         opener = MusicRemoteSealer(key: keys.hostToGuest)
         phase = .awaitingApproval
-        send(.join(id: deviceID, name: name))
+        send(.join(id: deviceID, name: name, key: proved.key, sig: proved.sig))
         // Time for the host to look at the screen.
         arm(seconds: MusicRoomLimits.approvalSeconds + 15)
     }
 
     private static func refusalKind(_ text: String?) -> MusicRoomError {
-        for e in [MusicRoomError.locked, .codeClosed, .roomFull] where e.message == text { return e }
+        for e in [MusicRoomError.locked, .codeClosed, .roomFull, .unsupportedVersion] where e.message == text { return e }
         return .authenticationFailed
     }
 

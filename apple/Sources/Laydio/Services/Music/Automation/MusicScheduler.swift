@@ -21,6 +21,8 @@ struct MusicSchedule: Codable, Identifiable, Equatable, Sendable {
     var enabled = true
     /// Alarm only: seconds to fade the volume in from quiet.
     var fadeSeconds = 60
+    /// Alarm only: how loud the alarm ends up (0.1 to 1), whatever the playback volume or mute was. Nil means the default, half.
+    var alarmLevel: Double?
     var lastFired: Date?
 }
 
@@ -57,6 +59,24 @@ struct MusicAutomationConfig: Codable, Equatable, Sendable {
     var launch: MusicCommandCall?
 }
 
+/// Follows the volume while an alarm owns it. If the person moves the volume themselves the alarm lets go and nothing is restored over their choice;
+/// when the music has stopped for a few seconds the alarm is over and the old level comes back.
+struct MusicAlarmWatch: Sendable {
+    enum Action: Equatable, Sendable { case keep, handedOver, restore }
+    var set: Float
+    private var quiet = 0
+    static let quietTicks = 3
+    init(set: Float) { self.set = set }
+
+    func handedOver(volume: Float) -> Bool { abs(volume - set) > 0.002 }
+
+    mutating func tick(volume: Float, playing: Bool) -> Action {
+        if handedOver(volume: volume) { return .handedOver }
+        quiet = playing ? 0 : quiet + 1
+        return quiet >= Self.quietTicks ? .restore : .keep
+    }
+}
+
 enum MusicScheduleRules {
     /// Whether `s` is due at `now`: the minute matches, the day is allowed, and it has not already fired in this minute.
     static func isDue(_ s: MusicSchedule, now: Date, calendar: Calendar = .current) -> Bool {
@@ -67,6 +87,14 @@ enum MusicScheduleRules {
         if let last = s.lastFired, now.timeIntervalSince(last) < 60 { return false }
         return true
     }
+    /// The alarm's volume after `step` of `steps` seconds: from quiet up to the alarm's own level (never below quiet).
+    static func alarmVolume(step: Int, of steps: Int, target: Float) -> Float {
+        let end = max(target, 0.05), t = Float(min(max(step, 0), max(steps, 1))) / Float(max(steps, 1))
+        return 0.05 + (end - 0.05) * t
+    }
+    /// Where the alarm's fade-in ends: its own setting, half by default, never below quiet.
+    static func alarmLevel(_ s: MusicSchedule) -> Float { Float(min(1, max(0.1, s.alarmLevel ?? 0.5))) }
+
     static func ruleMatches(_ rule: MusicOutputRule, outputName: String) -> Bool {
         let m = rule.match.trimmingCharacters(in: .whitespaces)
         return rule.enabled && !m.isEmpty && outputName.range(of: m, options: [.caseInsensitive, .diacriticInsensitive]) != nil
@@ -110,7 +138,7 @@ final class MusicScheduler {
     @ObservationIgnored private weak var hub: MusicHub?
     @ObservationIgnored private var last: (playing: Bool, uid: String?, output: String?) = (false, nil, nil)
     @ObservationIgnored private var launched = false
-    @ObservationIgnored private var rampTask: Task<Void, Never>?
+    @ObservationIgnored private let ramps = MusicVolumeRamps()
 
     init(defaults: UserDefaults = .app) {
         config = defaults.data(forKey: Self.key).flatMap { try? JSONDecoder().decode(MusicAutomationConfig.self, from: $0) } ?? MusicAutomationConfig()
@@ -155,39 +183,22 @@ final class MusicScheduler {
         for t in config.triggers where t.enabled && t.event == e { MusicAutomation.perform(t.call, from: .trigger, hub: hub) }
     }
 
-    private func run(_ s: MusicSchedule, hub: MusicHub) {
+    func run(_ s: MusicSchedule, hub: MusicHub) {
         switch s.kind {
         case .stop: fadeOutAndPause(hub: hub)
         case .play: MusicAutomation.perform(s.call, from: .schedule, hub: hub)
         case .alarm:
-            hub.player.volume = 0.05
+            // The alarm has its own level. What the player had (volume and the mute memory) comes back when the alarm ends or cannot start.
+            let p = hub.player
+            let start = ramps.beginAlarm(p)
             let r = MusicAutomation.perform(s.call, from: .schedule, hub: hub)
-            guard r.ok else { hub.player.volume = 1; return }
-            rampTask?.cancel()
-            let steps = max(5, s.fadeSeconds), p = hub.player
-            rampTask = Task { @MainActor in
-                for i in 1...steps {
-                    try? await Task.sleep(nanoseconds: 1_000_000_000)
-                    if Task.isCancelled { return }
-                    p.volume = max(p.volume, 0.05 + 0.95 * Float(i) / Float(steps))
-                }
-            }
+            guard r.ok else { ramps.failAlarm(p, start); return }
+            // A wake-up alarm is not paused by a sleep timer set for the night before; the timer ends here, and the alarm brings its own volume.
+            hub.sleepTimer.cancel(restoringVolume: false)
+            ramps.riseAlarm(p, start, steps: max(5, s.fadeSeconds), target: MusicScheduleRules.alarmLevel(s))
         }
     }
 
     /// A gentle stop: the volume falls over ten seconds, then playback pauses and the volume comes back.
-    func fadeOutAndPause(hub: MusicHub) {
-        let p = hub.player
-        guard p.isPlaying else { return }
-        let original = p.volume
-        rampTask?.cancel()
-        rampTask = Task { @MainActor in
-            for i in 1...10 {
-                try? await Task.sleep(nanoseconds: 1_000_000_000)
-                if Task.isCancelled { p.volume = original; return }
-                p.volume = original * (1 - Float(i) / 10)
-            }
-            p.pause(); p.volume = original
-        }
-    }
+    func fadeOutAndPause(hub: MusicHub) { ramps.fadeOutAndPause(hub.player) }
 }

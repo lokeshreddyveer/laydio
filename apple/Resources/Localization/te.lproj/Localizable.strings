@@ -5439,26 +5439,26 @@
 
 "They could not be read just now. Try again in a moment." = "ఇప్పుడు వీటిని చదవలేకపోయాము. కొద్దిసేపటి తర్వాత మళ్లీ ప్రయత్నించండి.";
 
-/* Browse sections (Phase 3) */
+/* Browse sections */
 "Composers, works and traditions" = "సంగీతకారులు, రచనలు మరియు సంప్రదాయాలు";
 "Decades and years" = "దశాబ్దాలు మరియు సంవత్సరాలు";
 "Film, television and games" = "సినిమా, టెలివిజన్ మరియు గేమ్స్";
 "Recordings and instruments" = "రికార్డింగ్‌లు మరియు వాద్యాలు";
 
-/* Worldwide (Phase 4) */
+/* Worldwide */
 "Global charts" = "ప్రపంచ చార్టులు";
 "Released in %@. This is where a release came out, not where the artist is from." = "%@లో విడుదలైనవి. ఇది విడుదల ఎక్కడ జరిగిందో చెబుతుంది, కళాకారుడు ఎక్కడివారో కాదు.";
 "These are the charts of %@: what is popular there, not only music made there." = "ఇవి %@ చార్టులు: అక్కడ ఏది ప్రసిద్ధమో, అక్కడ తయారైన సంగీతం మాత్రమే కాదు.";
 "View charts" = "చార్టులు చూడండి";
 "Your places" = "మీ ప్రదేశాలు";
 
-/* Phase 5.1 wording */
+/* wording */
 "Languages spoken in %@" = "%@లో మాట్లాడే భాషలు";
 "Music in the languages of %@" = "%@ భాషలలో సంగీతం";
 "Hide music in the languages of %@" = "%@ భాషలలో సంగీతాన్ని దాచండి";
 "A language does not say where music is from: songs in these languages are not necessarily made in %@." = "భాష సంగీతం ఎక్కడిదో చెప్పదు: ఈ భాషలలోని పాటలు తప్పనిసరిగా %@లో తయారైనవి కావు.";
 
-/* Phase 5.1 content wording */
+/* content wording */
 "Styles of classical music" = "శాస్త్రీయ సంగీత శైలులు";
 "Includes the classical traditions of many regions, not only periods of Western music." = "ఇందులో అనేక ప్రాంతాల శాస్త్రీయ సంప్రదాయాలు ఉన్నాయి, పాశ్చాత్య సంగీత కాలాలు మాత్రమే కాదు.";
 "Songs tagged instrumental. An instrument named in a tag is not a verified performer credit, and a recording with no such tag is not known to have vocals." = "ఇన్‌స్ట్రుమెంటల్‌గా ట్యాగ్ చేసిన పాటలు. ట్యాగ్‌లోని వాద్యం ధృవీకరించిన ప్రదర్శకుల క్రెడిట్ కాదు, ఆ ట్యాగ్ లేని రికార్డింగ్‌లో గాత్రం ఉందని తెలియదు.";
@@ -5557,7 +5557,7 @@
 "Black and white, red only for live" = "నలుపు తెలుపు, ఎరుపు లైవ్‌కు మాత్రమే";
 "Charcoal, olive and sand" = "బొగ్గు రంగు, ఆలివ్, ఇసుక";
 
-/* Now Playing, queue, sound and autoplay (Batch 3) */
+/* Now Playing, queue, sound and autoplay */
 "%@ hertz band" = "%@ హెర్ట్జ్ బ్యాండ్";
 "Album %@" = "ఆల్బమ్ %@";
 "Albums made to play without gaps, soundtracks and classical movements keep their own flow." = "ఆగకుండా వినేలా చేసిన ఆల్బమ్‌లు, సౌండ్‌ట్రాక్‌లు, శాస్త్రీయ రచనలు తమ సొంత ప్రవాహాన్ని నిలుపుకుంటాయి.";
@@ -5590,7 +5590,7 @@
 "Up Next from %@" = "%@ నుండి తర్వాత";
 "When the queue runs low, Autoplay adds songs in the same language, by the same composer and singers, then similar music." = "క్యూ తగ్గినప్పుడు ఆటోప్లే అదే భాషలోని, అదే స్వరకర్త మరియు గాయకుల పాటలను జోడిస్తుంది, ఆపై ఇలాంటి సంగీతం.";
 
-/* Batch 4: detail pages */
+/* detail pages */
 "Reorder Songs" = "పాటల క్రమం మార్చండి";
 "Reorder Songs…" = "పాటల క్రమం మార్చండి…";
 
@@ -5865,3 +5865,30 @@
 "iCloud Drive is not available. Sign in to iCloud on this device and allow Laydio in Settings." = "iCloud Drive అందుబాటులో లేదు. ఈ పరికరంలో iCloud‌కు సైన్ ఇన్ చేసి, సెట్టింగ్‌లలో Laydio‌కు అనుమతి ఇవ్వండి.";
 "Laydio checks about once a day." = "Laydio రోజుకు ఒకసారి తనిఖీ చేస్తుంది.";
 "Only the downloaded app checks for updates." = "డౌన్‌లోడ్ చేసిన యాప్ మాత్రమే అప్‌డేట్‌లను తనిఖీ చేస్తుంది.";
+"Looking for a playable copy…" = "ప్లే చేయగల కాపీ కోసం వెతుకుతోంది…";
+"You are offline. Showing what is on this device." = "మీరు ఆఫ్‌లైన్‌లో ఉన్నారు. ఈ పరికరంలో ఉన్నది చూపిస్తున్నాం.";
+"Only you see this. It comes from what you played on this device and changes nothing about the artist's songs or credits." = "ఇది మీకు మాత్రమే కనిపిస్తుంది. ఇది ఈ పరికరంలో మీరు విన్న వాటి నుండి వస్తుంది, కళాకారుడి పాటలు లేదా క్రెడిట్‌లను మార్చదు.";
+"The artists you marked with a heart. Kept on this device." = "మీరు హృదయంతో గుర్తించిన కళాకారులు. ఈ పరికరంలో ఉంచబడ్డాయి.";
+"Classical ragas and talas come from the Saraga dataset of Carnatic and Hindustani recordings. It is not part of the app, and it can be imported in the Mac app." = "శాస్త్రీయ రాగాలు మరియు తాళాలు కర్ణాటక, హిందుస్తానీ రికార్డింగ్‌ల సరగా డేటాసెట్ నుండి వస్తాయి. ఇది యాప్‌లో భాగం కాదు, దీన్ని Mac యాప్‌లో దిగుమతి చేయవచ్చు.";
+"YouTube Music account, %@" = "YouTube Music ఖాతా, %@";
+"YouTube Music account, not signed in" = "YouTube Music ఖాతా, సైన్ ఇన్ కాలేదు";
+"Getting ready" = "సిద్ధమవుతోంది";
+"Sign in with your Google account" = "మీ Google ఖాతాతో సైన్ ఇన్ చేయండి";
+"Finishing sign-in" = "సైన్ ఇన్ పూర్తవుతోంది";
+"Not selected" = "ఎంచుకోలేదు";
+"Storage limit" = "నిల్వ పరిమితి";
+"Colours" = "రంగులు";
+"Frame rate" = "ఫ్రేమ్ రేటు";
+"Until" = "వరకు";
+"Command" = "ఆదేశం";
+"Time" = "సమయం";
+"Turned on" = "ఆన్‌లో ఉంది";
+"Show Laydio" = "Laydio చూపించు";
+"%1$d of %2$d characters" = "%2$d లో %1$d అక్షరాలు";
+"Laydio Mini Player" = "Laydio మినీ ప్లేయర్";
+
+"Copy system information" = "సిస్టమ్ సమాచారాన్ని కాపీ చేయండి";
+"Settings go back to how they were when you first opened Laydio." = "మీరు Laydio ని మొదటిసారి తెరిచినప్పటి సెట్టింగ్‌లకు తిరిగి వెళ్తాయి.";
+"This document is not included in this build." = "ఈ పత్రం ఈ బిల్డ్‌లో చేర్చబడలేదు.";
+
+"Alarm volume %@ percent" = "అలారం వాల్యూమ్ %@ శాతం";

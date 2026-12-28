@@ -18,6 +18,8 @@ final class MusicPersonPlayback {
     var allowsProviderFallback = true
     @ObservationIgnored private var prefetch: Task<Void, Never>?
     @ObservationIgnored private var prefetchFinished = false
+    /// Which lookup may mark itself finished: a cancelled one that ends late must not flag the newer one as done.
+    @ObservationIgnored private var prefetchGeneration = 0
     /// Counts row plays, so a slow earlier tap never replaces a later one and a repeated tap queues the rest once.
     @ObservationIgnored private var songPlayGeneration = 0
     /// Counts plays started from this page, so an earlier press that is still resolving never starts over a later one.
@@ -33,11 +35,13 @@ final class MusicPersonPlayback {
     /// Looks up the person's provider artist (from the `provider` alias) and fetches its top tracks, once.
     /// `retry` is for a page that learned more about the person since (a provider alias lands after enrichment): it looks again only when the first look found no provider artist and has finished.
     func prefetchFallback(retry: Bool = false) {
-        guard Self.shouldPrefetch(started: prefetch != nil, retry: retry, hasProviderArtist: providerArtist != nil, finished: prefetchFinished) else { return }
+        guard fallback.isEmpty || (retry && providerArtist == nil), Self.shouldPrefetch(started: prefetch != nil, retry: retry, hasProviderArtist: providerArtist != nil, finished: prefetchFinished) else { return }
         prefetchFinished = false
+        prefetchGeneration += 1
+        let generation = prefetchGeneration
         let hub = self.hub, person = self.person, graph = self.graph
         prefetch = Task { [weak self] in
-            defer { Task { @MainActor in self?.prefetchFinished = true } }
+            defer { Task { @MainActor in if self?.prefetchGeneration == generation { self?.prefetchFinished = true } } }
             let uids = MusicProviderUID.uids(in: (try? await graph.externalIDs(of: person)) ?? [])
             // A person known under two provider ids, followed under one of them, keeps showing that one: Follow, Share and the listening stats use it.
             let followed = Set(hub.library.followedArtists.map(\.uid))
@@ -89,7 +93,7 @@ final class MusicPersonPlayback {
         !started || (retry && !hasProviderArtist && finished)
     }
 
-    func cancel() { prefetch?.cancel(); prefetch = nil; prefetchFinished = false }
+    func cancel() { prefetch?.cancel(); prefetch = nil; prefetchFinished = false; prefetchGeneration += 1 }
 
     /// The provider artist as the library knows it, for Follow. Nil for a person with no provider id (nothing to follow on a service).
     func followTarget(name: String, imageRef: String?) -> MusicArtist? {

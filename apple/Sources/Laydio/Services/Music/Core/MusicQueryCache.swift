@@ -61,11 +61,12 @@ actor MusicQueryCache<Value: Sendable> {
 
     private func refresh(_ key: String, _ fetch: @escaping @Sendable () async throws -> Value) {
         guard refreshing.insert(key).inserted else { return }
+        let started = generation   // a refresh that finishes after clear() must not refill the cache
         Task.detached(priority: .background) { [self] in
-            if let v = try? await fetch() { await put(v, key) }
+            if let v = try? await fetch() { await put(v, key, generation: started) }
             await done(key)
         }
     }
-    private func put(_ v: Value, _ key: String) { store(v, for: key) }
+    private func put(_ v: Value, _ key: String, generation started: Int) { if generation == started { store(v, for: key) } }
     private func done(_ key: String) { refreshing.remove(key) }
 }

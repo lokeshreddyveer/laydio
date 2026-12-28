@@ -319,7 +319,9 @@ final class MusicPlayer: RemoteCommandHandling {
             // so an unconditional `volume = clamped` never ended (a stack overflow, build 349 crash report 2026-11-26 01:46).
             let clamped = min(MusicAccessibilityPrefs.volumeCeiling(), max(0, volume))
             if clamped != volume { volume = clamped; return }
-            mute.observe(volume)
+            // A fade or ramp moving the slider is not the person choosing a level: it neither becomes their level nor the level mute comes back to.
+            // A person's write also ends a stop fade's claim on the level: the fade no longer owns the slider.
+            if !automating { personsStore = volume; mute.observe(volume); personWrites += 1; fadeBase = nil }
             applyVolume()
             persistVolumeSoon()
         }
@@ -451,6 +453,8 @@ final class MusicPlayer: RemoteCommandHandling {
     @ObservationIgnored private var proxyBypass: Set<String> = []
     @ObservationIgnored private var endlessWatchdog = MusicEmptyQueueWatchdog()
     @ObservationIgnored private var endlessRetry: Task<Void, Never>?
+    /// True while the queue has run dry and the one extra autoplay try is pending (the player is waiting, not playing).
+    @ObservationIgnored private var dryRetryPending = false
     @ObservationIgnored private var offlineLadder = MusicOfflineLadder()
     @ObservationIgnored private var offlineTask: Task<Void, Never>?
     @ObservationIgnored private var offlineStalled = false
@@ -581,7 +585,7 @@ final class MusicPlayer: RemoteCommandHandling {
 
     // MARK: listening time
 
-    var tempo: Double { effects.speed }
+    var tempo: Double { MusicVolumeCurve.effectiveTempo(setting: effects.speed, playingOpus: usingOpus) }
     /// What the bar shows: file seconds divided by tempo.
     var listeningPosition: TimeInterval { MusicVolumeCurve.listening(position, tempo: tempo) }
     var listeningDuration: TimeInterval { MusicVolumeCurve.listening(duration, tempo: tempo) }
@@ -863,6 +867,7 @@ final class MusicPlayer: RemoteCommandHandling {
     /// Plays the queue row at `i` (a tap on a queue row), keeping every marker.
     func jump(to i: Int) {
         guard queue.indices.contains(i), !isRoomGuest else { return }
+        cancelEndless()   // a fetch for the old tail must not advance past the row just picked
         finishCurrent()
         q.jump(to: i); ladder.pointerMoved(); dropPreload(); sync()
         if let t = q.current?.track { forgiveByUser(t); if leadsSessionLanguages { MusicUserLanguages.notePicked(t) } }
@@ -916,7 +921,7 @@ final class MusicPlayer: RemoteCommandHandling {
         guard !isRoomGuest else { return }
         library.settings.endlessPlayback = on
         if on { topUpAutoplay(force: true) }
-        else { cancelEndless(); q.clearAuto(); queueEdited(startedEmpty: false) }
+        else { let wasDry = cancelEndless(); q.clearAuto(); queueEdited(startedEmpty: false); if wasDry { endOfQueue() } }
     }
 
     // MARK: transport
@@ -947,6 +952,7 @@ final class MusicPlayer: RemoteCommandHandling {
         // On the first row Previous restarts the song. Bringing back the replaced queue is only the explicit "Back to ..." control, never a surprise swap.
         if q.index == 0, q.previousContext != nil { seek(to: 0); return }
         if q.retreat() != nil {
+            cancelEndless()
             cancelFade(); finishCurrent(); ladder.pointerMoved(); dropPreload(); sync(); startCurrent()
         } else {
             seek(to: 0)
@@ -974,6 +980,7 @@ final class MusicPlayer: RemoteCommandHandling {
     }
 
     /// Another participant took the audio: pause without giving the audio back.
+    private var playingBeforeInterruption = false
     func pauseForOtherAudio() { if isPlaying { pause() } }
 
     func resume() {
@@ -1158,6 +1165,7 @@ final class MusicPlayer: RemoteCommandHandling {
         refreshBuffering()
         saveNow()
         onReleaseAudio?()
+        releaseSession()
         notifySupport()
     }
 
@@ -1165,6 +1173,54 @@ final class MusicPlayer: RemoteCommandHandling {
 
     /// Mute, or back to the level before muting. The in-app button and the global hotkey share this.
     func toggleMute() { volume = mute.toggled(from: volume) }
+
+    /// The volume and what mute would bring back, kept by a wake-up alarm that plays at its own level.
+    struct VolumeMemory: Sendable { var volume: Float; var mute: MusicMuteMemory }
+    /// While an alarm owns the volume this is what the person had before it: it is what gets saved for the next launch, and what anything else that
+    /// ends the sound (the sleep timer, a stop schedule) brings back.
+    @ObservationIgnored private(set) var volumeBeforeAlarm: VolumeMemory?
+    /// True while the sleep timer is fading the volume.
+    @ObservationIgnored var sleepFadeActive = false
+    /// The level a running stop fade started from; nil when none runs.
+    @ObservationIgnored var fadeBase: Float?
+    var alarmHoldActive: Bool { volumeBeforeAlarm != nil }
+    @ObservationIgnored private var automating = false
+    /// How many times the person (or a remote controller) set the volume; a fade or ramp that sees this change knows the slider is no longer its own.
+    @ObservationIgnored private(set) var personWrites = 0
+    @ObservationIgnored private var personsStore: Float?
+    /// The last level the person themselves set (or the saved one at launch). Fades, ramps and the alarm move the slider without changing it.
+    var personsLevel: Float { personsStore ?? volume }
+    /// A volume change made by a fade or ramp, not by the person.
+    func setAutomatedVolume(_ v: Float) {
+        if personsStore == nil { personsStore = volume }
+        automating = true
+        volume = v
+        automating = false
+    }
+    /// What a fade scales from: a running stop fade's start, the alarm's level while one holds the volume, otherwise the person's level.
+    var levelToScale: Float { fadeBase ?? (alarmHoldActive ? volume : personsLevel) }
+    /// What is written for the next launch.
+    var volumeToSave: Float { volumeBeforeAlarm?.volume ?? personsLevel }
+    func rememberVolume() -> VolumeMemory {
+        let m = VolumeMemory(volume: personsLevel, mute: mute)
+        volumeBeforeAlarm = m
+        return m
+    }
+    func restoreVolume(_ m: VolumeMemory) {
+        volumeBeforeAlarm = nil
+        // Not a person's write: nothing watching the volume should take the end of an alarm for a hand on the slider.
+        setAutomatedVolume(m.volume)
+        personsStore = volume
+        mute = m.mute
+        persistVolumeSoon()
+    }
+    /// The alarm could not start: the volume goes back to what it was a moment ago (which may be part-way down a fade), not to the remembered level.
+    func cancelHold(restoring live: Float) {
+        volumeBeforeAlarm = nil
+        setAutomatedVolume(live)
+    }
+    /// The alarm ended without restoring (the person took the volume over): saving follows the live volume again.
+    func releaseVolumeHold() { volumeBeforeAlarm = nil; persistVolumeSoon() }
 
     /// A keyboard or wheel step of five percent of the slider.
     func nudgeVolume(by delta: Float) { volume = MusicVolumeCurve.nudged(volume, by: delta) }
@@ -1802,6 +1858,7 @@ final class MusicPlayer: RemoteCommandHandling {
         if let p = promoted, !usingEngine, p.entryID == e.id, !library.isBlacklisted(e.track), player.currentItem === p.item {
             // A gapless advance: the lookahead was already playing; only the bookkeeping moves.
             gapless.invalidate()
+            if let old = currentLoad { itemObservations[ObjectIdentifier(old.item)] = nil }   // the song that just ended no longer needs watching
             currentLoad = p; currentStream = p.stream
             clearFailureMark(p.track.uid)
             beginNormalisation(for: p, ramp: true)
@@ -2093,6 +2150,7 @@ final class MusicPlayer: RemoteCommandHandling {
         error = text
         refreshBuffering()
         onReleaseAudio?()
+        releaseSession()
         publishNow(force: true)
     }
 
@@ -2161,6 +2219,7 @@ final class MusicPlayer: RemoteCommandHandling {
         refreshBuffering()
         saveNow()
         onReleaseAudio?()
+        releaseSession()   // the queue ran out: let the music or podcast another app paused for ours carry on
         publishNow(force: true)
         notifySupport()
     }
@@ -2213,6 +2272,20 @@ final class MusicPlayer: RemoteCommandHandling {
         guard currentLoad != nil, !usingEngine, q.repeatMode != .one, !stopsAfterCurrent else { return }
         let ahead = MusicUpcomingWarm.targets(queue: queue, index: index, isBlocked: { [library] in library.isBlacklisted($0) })
         if !ahead.isEmpty { preResolver.hint(ahead) }
+    }
+
+    /// Local files that were renamed: the queue's rows follow them, so a row saved before the rename does not point at a path that is gone.
+    func followLocalFiles(_ moves: [String: MusicTrack]) {
+        guard q.follow(moves) else { return }
+        sync()
+        queueChanged()
+    }
+
+    /// Covers the queue saved with a server login in the address are rewritten without it.
+    func scrubSubsonicLogins(servers: [SubsonicServer]) {
+        guard !servers.isEmpty, q.replaceTracks({ $0.scrubbingSubsonicLogins(servers: servers) }) else { return }
+        sync()
+        queueChanged()
     }
 
     private func queueEdited(startedEmpty: Bool) {
@@ -2306,6 +2379,8 @@ final class MusicPlayer: RemoteCommandHandling {
         let begin = promotedStart(for: n.track)
         if begin > 0, !(n.item.currentTime().seconds >= begin - 1) { n.item.seek(to: CMTime(seconds: begin, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero, completionHandler: nil) }
         if isPlaying { incoming.play() }
+        if let old = currentLoad { itemObservations[ObjectIdentifier(old.item)] = nil }
+        incoming.automaticallyWaitsToMinimizeStalling = true   // this player may still carry the fast-start setting from an earlier song
         currentLoad = n; nextLoad = nil; nextReady = false; currentStream = n.stream
         clearFailureMark(n.track.uid)
         gapless.invalidate()
@@ -2516,6 +2591,7 @@ final class MusicPlayer: RemoteCommandHandling {
         mixAbort = nil
         mixLive = false
         fadeTask = nil
+        incoming.automaticallyWaitsToMinimizeStalling = true   // the mix turned stall protection off for the hand-over only
         position = max(0, incoming.currentTime().seconds.isFinite ? incoming.currentTime().seconds : plan.handoverMedia)
         lastTick = nil
         applyVolume()
@@ -2531,6 +2607,7 @@ final class MusicPlayer: RemoteCommandHandling {
         let elapsed = max(0, hostSeconds(mach_absolute_time()) - hostSeconds(started.startHost) + started.skipped)
         let media = min(plan.handoverMedia, plan.inCue + elapsed * plan.inRate)
         player.pause()
+        player.automaticallyWaitsToMinimizeStalling = true
         position = media
         player.seek(to: CMTime(seconds: media, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
         fadeTask?.cancel(); fadeTask = nil
@@ -2650,11 +2727,17 @@ final class MusicPlayer: RemoteCommandHandling {
 
     // MARK: endless playback
 
-    private func cancelEndless() {
+    /// Returns whether a dry-queue retry was pending, so a caller that is not starting something new can end the queue itself.
+    @discardableResult
+    private func cancelEndless() -> Bool {
+        let wasDry = dryRetryPending
+        dryRetryPending = false
+        defer { autoplayWantsAdvance = false; autoplayEndedAtTail = false }
         endlessGeneration += 1
         endlessTask?.cancel(); endlessTask = nil
+        endlessRetry?.cancel(); endlessRetry = nil
         endlessGate.finish()
-        autoplayWantsAdvance = false; autoplayEndedAtTail = false
+        return wasDry
     }
 
     private var canAutoplay: Bool {
@@ -2667,10 +2750,11 @@ final class MusicPlayer: RemoteCommandHandling {
         guard endlessWatchdog.shouldRetry() else { endOfQueue(); return }
         let epoch = q.epoch
         endlessRetry?.cancel()
+        dryRetryPending = true
         endlessRetry = Task { [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(MusicEmptyQueueWatchdog.retryDelay * 1_000_000_000))
             guard let self, !Task.isCancelled, self.q.epoch == epoch else { return }
-            self.endlessRetry = nil
+            self.endlessRetry = nil; self.dryRetryPending = false
             self.topUpAutoplay(force: true, thenAdvance: true, endedAtTail: true)
         }
     }
@@ -2679,6 +2763,7 @@ final class MusicPlayer: RemoteCommandHandling {
         guard let delay = endlessGate.retryDelay else { return }
         let epoch = q.epoch
         endlessRetry?.cancel()
+        dryRetryPending = false
         endlessRetry = Task { [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
             guard let self, !Task.isCancelled, self.q.epoch == epoch else { return }
@@ -2769,6 +2854,12 @@ final class MusicPlayer: RemoteCommandHandling {
         }
     }
 
+    /// Whether `engine` is one the player itself plays through (the effects engine or the Opus engine).
+    private func ownsAudioEngine(_ id: ObjectIdentifier?) -> Bool {
+        guard let id else { return false }
+        return engine?.owns(id) == true || opus?.owns(id) == true
+    }
+
     private func observeSystem() {
         let nc = NotificationCenter.default
         notificationTokens.append(nc.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification, object: nil, queue: .main) { [weak self] n in
@@ -2783,11 +2874,14 @@ final class MusicPlayer: RemoteCommandHandling {
             let message = cause?.localizedDescription ?? Localized.string("The stream stopped working.")
             MainActor.assumeIsolated { self?.itemFailed(id, message: message, cause: cause) }
         })
-        notificationTokens.append(nc.addObserver(forName: .AVAudioEngineConfigurationChange, object: nil, queue: .main) { [weak self] _ in
+        notificationTokens.append(nc.addObserver(forName: .AVAudioEngineConfigurationChange, object: nil, queue: .main) { [weak self] n in
             // The output device changed under the effects engine (unplugged, sleep and wake): hold the row, wait for the person.
+            let changed = (n.object as AnyObject?).map(ObjectIdentifier.init)
             MainActor.assumeIsolated {
+                // Only this player's own engines count: the Automix blend and the visualizer run engines of their own that reconfigure on their own.
+                guard let self, self.ownsAudioEngine(changed) else { return }
                 // A change this player made itself (choosing an output device) is not a lost device.
-                if self?.usingEngine == true, Date().timeIntervalSince(self?.outputChangeAt ?? .distantPast) > 1.5 { self?.handleAudioDeviceLost() }
+                if self.usingEngine, Date().timeIntervalSince(self.outputChangeAt) > 1.5 { self.handleAudioDeviceLost() }
             }
         })
         #if os(macOS)
@@ -2802,9 +2896,16 @@ final class MusicPlayer: RemoteCommandHandling {
             let optionRaw = n.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
             MainActor.assumeIsolated {
                 guard let self, let raw, let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
-                if type == .began { self.pauseForOtherAudio() }
-                else if AVAudioSession.InterruptionOptions(rawValue: optionRaw).contains(.shouldResume) { self.resume() }
+                if type == .began { self.playingBeforeInterruption = self.isPlaying; self.pauseForOtherAudio() }
+                else {
+                    // Only what was playing when the call or alarm began comes back: a song the person had paused stays paused.
+                    let wasPlaying = self.playingBeforeInterruption; self.playingBeforeInterruption = false
+                    if wasPlaying, AVAudioSession.InterruptionOptions(rawValue: optionRaw).contains(.shouldResume) { self.resume() }
+                }
             }
+        })
+        notificationTokens.append(nc.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: session, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.recoverFromMediaServicesReset() }
         })
         notificationTokens.append(nc.addObserver(forName: AVAudioSession.routeChangeNotification, object: session, queue: .main) { [weak self] n in
             let raw = n.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt
@@ -2854,6 +2955,7 @@ final class MusicPlayer: RemoteCommandHandling {
         var ok = true
         if let e = engine { ok = e.setOutputDevice(uid: uid) && ok }
         if let o = opus { ok = o.setOutputDevice(uid: uid) && ok }
+        automix.setOutputDevice(uid: uid)   // a blend plays through its own engine
         if ok { outputDeviceChanged(to: uid ?? MusicCoreAudioOutputs.defaultUID()) }
         return ok
     }
@@ -2866,6 +2968,32 @@ final class MusicPlayer: RemoteCommandHandling {
         try? s.setActive(true)
         #endif
     }
+
+    /// Nothing is left to play: the session is let go, so the music, podcast or call another app had lowered or paused for ours comes back.
+    /// Done on the spot rather than later, so a song started right after cannot be cut by a late release. It fails harmlessly while audio is still running.
+    private func releaseSession() {
+        #if os(iOS)
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        #endif
+    }
+
+    #if os(iOS)
+    /// The system's audio services restarted. Every player object from before is dead and the session lost its category: new players are made, the session is set up again,
+    /// and what was playing carries on from where it was.
+    private func recoverFromMediaServicesReset() {
+        let wasPlaying = isPlaying, at = position
+        stopTicking()
+        engineTick?.cancel(); engineTick = nil
+        clearLoaded()
+        engine = nil; usingEngine = false
+        opus = nil; usingOpus = false
+        player = AVQueuePlayer(); secondary = AVQueuePlayer()
+        bindPlayer(); applyRate(); applyVolume()
+        isPlaying = false; position = at
+        activateSession()
+        if wasPlaying, current != nil { resume() }
+    }
+    #endif
 
     private func setWaiting(_ w: Bool) { waiting = w; refreshBuffering() }
 
@@ -2967,7 +3095,7 @@ final class MusicPlayer: RemoteCommandHandling {
         volumeTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(MusicVolumeCurve.persistDelay * 1_000_000_000))
             guard !Task.isCancelled, let self else { return }
-            UserDefaults.app.set(self.volume, forKey: Self.volumeKey)
+            UserDefaults.app.set(self.volumeToSave, forKey: Self.volumeKey)
         }
     }
 
@@ -3195,12 +3323,17 @@ final class MusicPlayer: RemoteCommandHandling {
         if blob != nil { lastBlobFingerprint = fp }
         let record = q.indexRecord(position: position)
         let big = queueURL, small = indexURL
-        Task.detached(priority: .utility) {
+        // One serial queue: saves land in the order they were asked for, so an older state can never overwrite a newer one.
+        Self.saveQueue.async {
             try? FileManager.default.createDirectory(at: big.deletingLastPathComponent(), withIntermediateDirectories: true)
             if let blob, let data = try? JSONEncoder().encode(blob) { try? data.write(to: big, options: .atomic) }
             if let data = try? JSONEncoder().encode(record) { try? data.write(to: small, options: .atomic) }
         }
     }
+    private static let saveQueue = DispatchQueue(label: "com.laydio.music.queue-save", qos: .utility)
+
+    /// Writes the queue now and waits until the files are on disk.
+    func saveAndWait() { saveNow(); Self.saveQueue.sync {} }
 }
 
 
@@ -3278,7 +3411,10 @@ extension MusicPlayer {
               item.status != .failed else { incoming.removeAllItems(); return false }
         dropPreload()
         incoming.defaultRate = Float(effects.speed) * rate
+        // A timed start is refused (it raises) while stall protection is on; the song is already buffered at this point, so it goes back on once started.
+        incoming.automaticallyWaitsToMinimizeStalling = false
         incoming.setRate(Float(effects.speed) * rate, time: outgoing.currentTime(), atHostTime: .invalid)
+        incoming.automaticallyWaitsToMinimizeStalling = true
         stopTicking()
         itemObservations[ObjectIdentifier(cur.item)] = nil
         currentLoad?.item = item

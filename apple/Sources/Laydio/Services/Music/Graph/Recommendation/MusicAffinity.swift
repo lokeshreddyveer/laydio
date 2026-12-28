@@ -135,6 +135,13 @@ struct MusicHistoryPlay: Sendable, Equatable {
     }
 }
 
+/// A song the person kept: liked, or put into a playlist. The library stores no date for either, so the caller gives each a stand-in date.
+struct MusicSavedSong: Sendable, Equatable {
+    var providerUID: String
+    var at: Date
+    var inPlaylist: Bool
+}
+
 /// Ties history plays to graph credits by reading only: the index is asked for ids that already exist (nothing is minted) and the store for their
 /// edges, so the history never gets copied into entities.
 struct MusicAffinityEventResolver: Sendable {
@@ -156,6 +163,18 @@ struct MusicAffinityEventResolver: Sendable {
             if profile[id] == nil { profile[id] = await Self.profile(of: id, store: store) }
             let pr = profile[id]!
             out.append(MusicPlayEvent(kind: kind, at: p.at, recording: id, composers: pr.composers, singers: pr.singers, film: pr.film, language: pr.lang, year: pr.year))
+        }
+        return out
+    }
+
+    /// Likes and playlist adds as events, so "films with soundtracks you saved" has something to read. Same rules as plays: only songs the graph already knows.
+    func savedEvents(from saved: [MusicSavedSong]) async -> [MusicPlayEvent] {
+        let start = ContinuousClock.now
+        var out: [MusicPlayEvent] = []
+        for s in saved.prefix(maxPlays) {
+            guard ContinuousClock.now - start < budget, let id = await lookup(s.providerUID) else { continue }
+            let pr = await Self.profile(of: id, store: store)
+            out.append(MusicPlayEvent(kind: s.inPlaylist ? .addedToPlaylist : .liked, at: s.at, recording: id, composers: pr.composers, singers: pr.singers, film: pr.film, language: pr.lang, year: pr.year))
         }
         return out
     }

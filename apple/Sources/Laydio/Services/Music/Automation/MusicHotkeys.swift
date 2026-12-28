@@ -63,6 +63,8 @@ final class MusicHotkeys {
             InstallEventHandler(GetApplicationEventTarget(), { _, event, _ in
                 var hk = EventHotKeyID()
                 GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil, MemoryLayout<EventHotKeyID>.size, nil, &hk)
+                // Another handler on the app target owns the keys with a different signature: this one answers only for its own.
+                guard hk.signature == OSType(0x53544D55) else { return OSStatus(eventNotHandledErr) }
                 let index = Int(hk.id)
                 DispatchQueue.main.async { MainActor.assumeIsolated { MusicHotkeys.shared.fire(index: index) } }
                 return noErr

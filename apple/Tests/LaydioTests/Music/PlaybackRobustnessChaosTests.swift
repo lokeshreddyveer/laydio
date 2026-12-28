@@ -132,9 +132,7 @@ private final class Rig {
         memory = MusicUnplayableMemory(now: { c.now })
         provider = ChaosProvider(clock: clock, memory: memory, id: providerID)
         configure(provider)
-        let suite = "music.chaos." + UUID().uuidString
-        let d = try #require(UserDefaults(suiteName: suite))
-        d.removePersistentDomain(forName: suite)
+        let d = try #require(TestDefaults.pooled("music.chaos")).defaults
         let reg = MusicRegistry(defaults: d)
         reg.register(provider); reg.setEnabled(true, id: provider.info.id)
         resolver = MusicStreamResolver(registry: reg, now: { c.now })
@@ -203,8 +201,12 @@ extension PlaybackRobustness {
                 let t = row()
                 let first = try await rig.resolver.resolve(t, quality: .high)
                 rig.resolver.reportFailure(t, stream: first, reason: "stalled")
-                try await Task.sleep(nanoseconds: 50_000_000)   // the fire-and-forget eviction
-                let second = try await rig.resolver.resolve(t, quality: .high)
+                // The eviction is fire-and-forget: ask again until the address has been refreshed.
+                var second = try await rig.resolver.resolve(t, quality: .high)
+                for _ in 0..<400 where second.url == first.url {
+                    try await Task.sleep(nanoseconds: 5_000_000)
+                    second = try await rig.resolver.resolve(t, quality: .high)
+                }
                 #expect(second.url != first.url, "evict \(evict) memory \(memory)")
             }
         }
@@ -247,7 +249,7 @@ extension PlaybackRobustness {
             let t = row()
             let warm = MusicPreResolver(warm: { [resolver = rig.resolver] track in _ = try? await resolver.resolve(track, quality: .high) })
             warm.hint([t])
-            try await Task.sleep(nanoseconds: 150_000_000)
+            await waitFor { warm.inflightCount == 0 }
             let warmed = try await rig.resolver.resolve(t, quality: .high)
             #expect(MusicStartTimeline.shared.report(t.uid)?.tags.contains("cached stream") == true)
             rig.resolver.evict(t, stream: warmed)   // a lookahead that failed to open, never played
@@ -336,9 +338,9 @@ extension PlaybackRobustness {
             var swaps = 0
             rig.resolver.onLateRejection = { _, _ in swaps += 1 }
             MusicStreamProof.shared.rejectLate(url: s.url, reason: "the middle of the file is refused (HTTP 403)", hypothesis: "client capped (opening served, later range refused)")
-            try await Task.sleep(nanoseconds: 100_000_000)
+            await waitFor { swaps == 1 }
             MusicStreamProof.shared.rejectLate(url: s.url, reason: "again")   // the address is no longer tracked as served
-            try await Task.sleep(nanoseconds: 100_000_000)
+            await waitFor(0.3) { swaps != 1 }   // nothing is expected to happen: a short look, not a wait for something
             #expect(swaps == 1)
             #expect(rig.resolver.lateReason(for: s.url)?.hasPrefix("client capped") == true)
             #expect(try await rig.resolver.resolve(t, quality: .high).url != s.url)
@@ -419,7 +421,7 @@ extension PlaybackRobustness {
 
         @Test func onlyTheFivePermanentVerdictsAreEverPermanent() {
             #expect(MusicUnplayableMemory.classify(status: "LOGIN_REQUIRED", reason: "Sign in to confirm you're not a bot") == nil)
-            #expect(MusicUnplayableMemory.classify(status: "UNPLAYABLE", reason: "The uploader has not made this video available") == nil || true)
+            #expect(MusicUnplayableMemory.classify(status: "UNPLAYABLE", reason: "The uploader has not made this video available") == nil, "a generic unavailable message is not a permanent verdict")
             #expect(MusicUnplayableMemory.classify(status: "UNPLAYABLE", reason: "This video is private") == .privateVideo)
             #expect(MusicUnplayableMemory.classify(status: "UNPLAYABLE", reason: "not available in your country") == .regionLocked)
             #expect(MusicUnplayableMemory.classify(status: "AGE_VERIFICATION_REQUIRED", reason: nil) == .ageRestricted)
@@ -555,7 +557,7 @@ extension PlaybackRobustness {
                                hypothesis: "address expired or revoked mid-song")
         }
 
-        @Test func theRingKeepsTheLastFiftyAndWritesNoAddress() throws {
+        @Test func theRingKeepsTheLastFiftyAndWritesNoAddress() async throws {
             let file = FileManager.default.temporaryDirectory.appendingPathComponent("chaos-log-" + UUID().uuidString + ".json")
             defer { try? FileManager.default.removeItem(at: file) }
             let log = MusicPlaybackLog(persistAt: file)
@@ -566,9 +568,8 @@ extension PlaybackRobustness {
             #expect(!text.contains("://") && !text.contains("SECRET") && !text.contains("cookie=abcdef"))
             #expect(text.contains("stage=mid-song stall") && text.contains("client=ANDROID_VR") && text.contains("host=googlevideo#"))
             #expect(text.contains("likely=address expired or revoked mid-song"))
-            Thread.sleep(forTimeInterval: 0.4)    // the write is on a background queue
-            let reloaded = MusicPlaybackLog(persistAt: file)
-            #expect(reloaded.failures.count == 50)
+            // the write is on a background queue: wait for the file to hold the ring
+            #expect(await waitFor(10) { MusicPlaybackLog(persistAt: file).failures.count == 50 }, "the ring reaches the disk")
             log.clear()
             #expect(log.failures.isEmpty && !FileManager.default.fileExists(atPath: file.path))
         }

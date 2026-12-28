@@ -142,6 +142,16 @@ private final class ExploreProviderBox: @unchecked Sendable {
     @ObservationIgnored let catalogueLoader: ExploreCatalogueLoader
     /// One catalogue memory for the app: disk-backed, shared by every model.
     static let sharedCatalogueCache = ExploreCatalogueCache()
+    /// One record of which sources answered what, for the app: the same file for every model, so clearing it clears what is kept.
+    static let sharedObservations = ExploreObservations()
+    /// Everything Explore keeps on disk (charts, catalogue pages, what the sources answered, the language evidence, learned tables, the genre list) is forgotten.
+    static func wipeStored(verifier: ExploreLanguageVerifier = sharedVerifier) async {
+        await sharedChartCache.clear()
+        await sharedCatalogueCache.clear()
+        await verifier.clear()
+        await sharedObservations.clear()
+        for file in [ExploreLearnedStore().file, ExploreGenreRegistry.cacheFile()] { if let file { try? FileManager.default.removeItem(at: file) } }
+    }
     /// One chart memory for the app: persisted chart answers and their earlier readings, shared by every model.
     static let sharedChartCache = ExploreChartCache(file: ExploreChartCache.defaultFile)
     /// Counts the charts that were refreshed in the background, so a page showing a stored answer reloads when the new one arrives.
@@ -244,7 +254,7 @@ private final class ExploreProviderBox: @unchecked Sendable {
         let verifierToUse: ExploreLanguageVerifier? = verifier ?? (live ? Self.sharedVerifier : nil)
         self.verifier = verifierToUse
         let source = fetcher ?? ExploreLiveFetcher(learned: { box.value }, youTube: { yt.youTube })
-        orchestrator = ExploreOrchestrator(fetcher: source, cache: live ? Self.sharedChartCache : ExploreChartCache(), capabilities: Self.registry(tables), observations: live ? ExploreObservations() : ExploreObservations(file: nil), verifier: verifierToUse,
+        orchestrator = ExploreOrchestrator(fetcher: source, cache: live ? Self.sharedChartCache : ExploreChartCache(), capabilities: Self.registry(tables), observations: live ? Self.sharedObservations : ExploreObservations(file: nil), verifier: verifierToUse,
                                            genreName: { id in ExploreGenreNames.name(id, learned: box.value) }, retryPause: retryPause)
         self.releaseLoader = releaseLoader ?? Self.liveReleaseLoader
         self.collectionLoader = collectionLoader ?? (live ? ExploreLiveCollectionLoader(registry: Self.registry(tables), fetcher: source, releaseSearch: self.releaseLoader, governor: .shared) : ExploreNoCollectionLoader())
@@ -450,12 +460,13 @@ private final class ExploreProviderBox: @unchecked Sendable {
     func choose(tab: ExploreTab) {
         // pages above the tab (a language, a genre, a country) change the choice only while they are open: leaving them by another tab gives it back
         if let first = routeSelections.first {
-            var back = first; back.tab = selection.tab
+            var back = first.selection; back.tab = selection.tab
+            choice.set(first.region)
             if back != selection { apply { $0 = back } }
         }
         if tab != selection.tab {
             tabFilters[selection.tab] = selection
-            // what the tab being left was still loading is stopped: it would otherwise keep the sources' paced capacity busy while the new tab waits behind it (the new tab's own load starts right after)
+            // the extra checking work of the tab being left (language verification, learning) is stopped; shelf loads keep running and keep their answers (see `suspend`)
             suspend()
         }
         routes = []; routeSelections = []
@@ -1132,13 +1143,14 @@ private final class ExploreProviderBox: @unchecked Sendable {
     private(set) var routes: [ExploreRoute] = []
 
     /// What was chosen when each page above the tab was opened, so Back returns to exactly that.
-    @ObservationIgnored private var routeSelections: [ExploreSelection] = []
+    /// What each open page replaced: the filters, and the country the app had chosen then (a language page clears the filter's country but not the app's choice).
+    @ObservationIgnored private var routeSelections: [(selection: ExploreSelection, region: String)] = []
 
     /// Drops every page above the tab (a script going to another tab).
     func routesClear() { while !routes.isEmpty { pop() } }
 
     func push(_ route: ExploreRoute) {
-        routeSelections.append(selection)
+        routeSelections.append((selection, choice.region))
         routes.append(route)
         switch route {
         case .country(let code): choose(region: code)   // the page asks for its own sections (charts as they come into view, releases when opened)
@@ -1157,9 +1169,9 @@ private final class ExploreProviderBox: @unchecked Sendable {
         _ = routes.popLast()
         guard let before = routeSelections.popLast() else { return }
         // a page that changed the choice (a country, a language) gives it back; the tab is the one shown now
-        var back = before; back.tab = selection.tab
+        var back = before.selection; back.tab = selection.tab
+        choice.set(before.region)
         guard back != selection else { return }
-        choice.set(back.region)
         apply { $0 = back }
         if routes.isEmpty { reloadForTab() } else { reload() }
     }

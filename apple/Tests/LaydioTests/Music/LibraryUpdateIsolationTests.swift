@@ -2,6 +2,7 @@ import Foundation
 import Testing
 @testable import Laydio
 
+extension DisplayLanguageGroup {
 /// Your Library draws large lists, so what a change touches matters as much as what it shows. These hold the rules the Library's redraw fixes rest on:
 /// download progress moves only its meter, never the list; the kept arrays (liked songs, finished downloads) are one storage until their list really
 /// changes, so a view holding them as a play queue is seen as unchanged at once; the playlist-membership index follows every playlist change; and the
@@ -32,7 +33,7 @@ struct LibraryUpdateIsolationTests {
     }
 
     private func downloads(in dir: URL) -> MusicDownloads {
-        MusicDownloads(resolver: MusicStreamResolver(registry: MusicRegistry(defaults: UserDefaults(suiteName: "dl.\(UUID().uuidString)")!)), directory: dir)
+        MusicDownloads(resolver: MusicStreamResolver(registry: MusicRegistry(defaults: TestDefaults.make("dl.\(UUID().uuidString)")!)), directory: dir)
     }
 
     // MARK: downloads
@@ -75,6 +76,17 @@ struct LibraryUpdateIsolationTests {
         lib.toggleLike(a)
         #expect(lib.likedSongs.map(\.uid) == [b.uid], "an un-like is seen at once")
         #expect(lib.likedSongs.map(\.uid) == lib.liked.filter { $0.isPodcast != true }.map(\.uid), "the kept array always equals a fresh filter")
+    }
+
+    @Test func aPlayAtTheHistoryCapChangesTheHistoryOnce() {
+        let dir = tempDir("history-cap"); defer { try? FileManager.default.removeItem(at: dir) }
+        let lib = MusicLibrary(directory: dir, debounce: .milliseconds(1))
+        lib.historyCap = 5
+        for i in 1...5 { lib.recordPlay(song(i), playedMs: 1000) }
+        let before = lib.historyRevision
+        lib.recordPlay(song(6), playedMs: 1000)
+        #expect(lib.historyRevision == before + 1, "the insert and the trim are one change")
+        #expect(lib.history.count == 5 && lib.history.first?.track.uid == song(6).uid && !lib.history.contains { $0.track.uid == song(1).uid })
     }
 
     // MARK: playlist membership
@@ -182,4 +194,5 @@ struct LibraryUpdateIsolationTests {
         #expect(Localized.onDevice("MacBook and macOS stay as they are") == "MacBook and macOS stay as they are", "only the phrase for this computer changes")
         #expect(Localized.onDevice("No change here") == "No change here")
     }
+}
 }

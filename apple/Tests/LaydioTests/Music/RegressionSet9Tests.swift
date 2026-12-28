@@ -2,8 +2,8 @@ import Foundation
 import Testing
 @testable import Laydio
 
-@MainActor @Suite("Round 9 fixes") struct Round9FixesTests {
-    // Laydio: the Live TV guide case of this round is gone (no Live TV in Laydio).
+@MainActor @Suite("Regression set 9") struct RegressionSet9Tests {
+    // Laydio: the Live TV guide case of this set is gone (no Live TV in Laydio).
     @Test func aReleaseDayIsReadFromItsDigitsAndAMissingDayIsNotADate() {
         #expect(MusicAlbumPageLogic.fullDate("2023-03-24") != nil)
         #expect(MusicAlbumPageLogic.fullDate("2023-02-30") == nil, "a day that does not exist")

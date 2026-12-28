@@ -13,7 +13,8 @@ struct LaydioUpdaterTests {
     }
 
     /// The feed tool adds a file once and refuses a build that is not higher than an older version's.
-    @Test func feedToolAddsOnceAndKeepsBuildsRising() throws {
+    @Test(.enabled(if: FileManager.default.isExecutableFile(atPath: "/usr/bin/python3"), "needs /usr/bin/python3"))
+    func feedToolAddsOnceAndKeepsBuildsRising() throws {
         let repo = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let tool = repo.appendingPathComponent("Scripts/appcast_add.py").path
         let feed = FileManager.default.temporaryDirectory.appendingPathComponent("appcast-\(UUID().uuidString).xml").path
@@ -21,8 +22,11 @@ struct LaydioUpdaterTests {
         func run(_ args: [String]) throws -> (String, Int32) {
             let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/bin/python3"); p.arguments = ["-I", tool] + args
             let out = Pipe(); p.standardOutput = out; p.standardError = out
-            try p.run(); p.waitUntilExit()
-            return (String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self), p.terminationStatus)
+            try p.run()
+            // Drained before waiting, so output larger than the pipe cannot stall the tool.
+            let text = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+            p.waitUntilExit()
+            return (text, p.terminationStatus)
         }
         let sig = #"sparkle:edSignature="abc" length="1""#
         #expect(try run([feed, "0.1.1", "10", "https://example.com/a.zip", sig, "notes", "arm64"]).0.contains("added"))

@@ -27,16 +27,20 @@ final class MusicRecommender: Sendable {
         let cold = affinity.isEmpty
         let wanted = kinds.isEmpty ? Self.defaultKinds : kinds
         let n = max(1, limit)
-        let key = MusicRecommendationCache.Key(seed: seed, signature: context.configSignature(affinityRevision: affinity.revision, kinds: wanted, limit: n))
+        var keyed = context
+        keyed.graphRevision = (try? await store.graphRev()) ?? 0   // a write since the answer was cached (enrichment, a merge) makes it stale
+        let key = MusicRecommendationCache.Key(seed: seed, signature: keyed.configSignature(affinityRevision: affinity.revision, kinds: wanted, limit: n))
+        // The answer kept for an outage is filed without the write counter: a graph that cannot be read cannot give a counter either.
+        let outageKey = MusicRecommendationCache.Key(seed: seed, signature: context.configSignature(affinityRevision: affinity.revision, kinds: wanted, limit: n))
         if context.useCache, var hit = await cache.fresh(key, now: context.now) { hit.fromCache = true; return hit }
         do {
             let all = try await compute(seed: seed, kinds: wanted, context: context, affinity: affinity)
             var result = MusicRecResult(seed: seed, items: Array(all.items.prefix(n)), truncated: all.truncated, visitedNodes: all.visited, coldStart: cold, fromCache: false, stale: false)
             await Self.hydrate(&result.items, store: store)
-            if context.useCache { await cache.store(result, for: key, now: context.now) }
+            if context.useCache { await cache.store(result, for: key, now: context.now); await cache.store(result, for: outageKey, now: context.now) }
             return result
         } catch {
-            if var old = await cache.stale(key) { old.fromCache = true; old.stale = true; return old }
+            if var old = await cache.stale(outageKey) { old.fromCache = true; old.stale = true; return old }
             return .empty(seed, coldStart: cold)
         }
     }

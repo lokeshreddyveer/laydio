@@ -13,12 +13,26 @@ struct MusicFillResult: Sendable {
 struct MusicFillResolver: Sendable {
     let store: any MusicGraphStoring
     let wording: MusicFillWording
+    /// Snapshots already read in one batch, by the id they were asked for (see `primed`). `tile` uses them before reading one by one.
+    private(set) var known: [MusicEntityID: MusicEntitySnapshot] = [:]
     init(store: any MusicGraphStoring, wording: MusicFillWording = .english) { self.store = store; self.wording = wording }
+
+    /// The same resolver with these entities read in one round trip, so the tiles built next come from memory.
+    func primed(_ ids: [MusicEntityID]) async -> MusicFillResolver {
+        var copy = self
+        let missing = Array(Set(ids.filter { known[$0] == nil }))
+        if missing.count > 1, let got = try? await store.liveEntities(missing) { copy.known.merge(got) { a, _ in a } }
+        return copy
+    }
 
     /// A tile for a graph entity the person met (a composer they play, a film). `caption` overrides the context line.
     func tile(_ id: MusicEntityID, kind: MusicFillTileKind, role: MusicRole? = nil, caption: String? = nil) async -> (tile: MusicFillTile, needs: Bool)? {
-        let live = (try? await store.resolve(id)) ?? id
-        guard let s = try? await store.entity(live), s.state == .live, !MusicLinkMatrix.isVariousArtists(s.name) else { return nil }
+        let snapshot: MusicEntitySnapshot?
+        if let k = known[id] { snapshot = k } else {
+            let live = (try? await store.resolve(id)) ?? id
+            snapshot = try? await store.entity(live)
+        }
+        guard let s = snapshot, s.state == .live, !MusicLinkMatrix.isVariousArtists(s.name) else { return nil }
         if kind == .film, MusicFranchise.isFranchise(s.subkind) { return nil }
         let line = caption ?? MusicFillLine.join([kindLabel(kind), MusicFillLanguage.name(s.lang), s.year.map { kind == .film || kind == .album || kind == .soundtrack ? String($0) : (MusicFillLine.decade($0) ?? "") }])
         let title = kind == .film ? MusicFillLine.filmCaption(s.name, year: s.year) : s.name

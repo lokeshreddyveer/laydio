@@ -752,12 +752,14 @@ struct MusicDragPayload: Codable, Hashable, Sendable {
     var providerID: String
     var id: String
     var title: String
+    /// The whole song for a track drag, so dropping it on a playlist or the queue keeps its artist, cover and length. Absent in older payloads.
+    var track: MusicTrack?
     var uid: String { providerID + ":" + id }
 
     init(kind: Kind, providerID: String, id: String, title: String) { self.kind = kind; self.providerID = providerID; self.id = id; self.title = title }
     init(_ e: MusicEntity) {
         switch e {
-        case .track(let t): self.init(kind: .track, providerID: t.providerID, id: t.id, title: t.title)
+        case .track(let t): self.init(kind: .track, providerID: t.providerID, id: t.id, title: t.title); self.track = t
         case .album(let a): self.init(kind: .album, providerID: a.providerID, id: a.id, title: a.title)
         case .playlist(let p): self.init(kind: .playlist, providerID: p.providerID, id: p.id, title: p.name)
         case .artist(let a): self.init(kind: .artist, providerID: a.providerID, id: a.id, title: a.name)
@@ -770,7 +772,7 @@ struct MusicDragPayload: Codable, Hashable, Sendable {
     /// The item the drag was started from: a bare song, album, playlist or artist carrying only what the payload knows.
     var entity: MusicEntity {
         switch kind {
-        case .track: .track(MusicTrack(id: id, providerID: providerID, title: title, durationMs: 0, artists: []))
+        case .track: .track(track ?? MusicTrack(id: id, providerID: providerID, title: title, durationMs: 0, artists: []))
         case .album: .album(MusicAlbum(id: id, providerID: providerID, title: title))
         case .playlist: .playlist(MusicPlaylist(id: id, providerID: providerID, name: title))
         case .artist: .artist(MusicArtist(id: id, providerID: providerID, name: title))

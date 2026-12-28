@@ -22,6 +22,26 @@ private final class AcctTransport: MusicHTTPTransport, @unchecked Sendable {
     func count(_ suffix: String) -> Int { requests.filter { ($0.url?.path ?? "").hasSuffix(suffix) }.count }
 }
 
+/// Holds the first account-menu answer until the test lets it go, so a sign-in can be caught while it waits on the network.
+private final class GateTransport: MusicHTTPTransport, @unchecked Sendable {
+    private let inner: AcctTransport
+    private let lock = NSLock()
+    private var waiting: CheckedContinuation<Void, Never>?
+    private var held = false, released = false
+    init(_ inner: AcctTransport) { self.inner = inner }
+    func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        if (request.url?.path ?? "").hasSuffix("/account/account_menu") {
+            await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
+                let now = lock.withLock { () -> Bool in if released { return true }; held = true; waiting = c; return false }
+                if now { c.resume() }
+            }
+        }
+        return try await inner.data(for: request)
+    }
+    var isHolding: Bool { lock.withLock { held } }
+    func release() { lock.withLock { released = true; let w = waiting; waiting = nil; return w }?.resume() }
+}
+
 private func reply(_ json: String, status: Int = 200) -> AcctTransport.Reply { AcctTransport.Reply(status: status, body: Data(json.utf8)) }
 private func parse(_ json: String) -> Any { (try? JSONSerialization.jsonObject(with: Data(json.utf8))) ?? [:] }
 private func body(_ r: URLRequest?) -> [String: Any] {
@@ -238,6 +258,48 @@ private final class Box<T>: @unchecked Sendable {
         secrets.remove(YouTubeMusicAccountStore.cookieKey(a.id))
         let s3 = YouTubeMusicAccountStore(directory: dir, secrets: secrets)
         #expect(s3.list().map(\.id) == [b.id])
+    }
+
+    @Test func aKeychainThatCannotBeAskedKeepsEveryAccount() throws {
+        final class Locked: YTMSecretStore, @unchecked Sendable {
+            let inner = YTMMemorySecretStore(); var locked = false
+            func get(_ key: String) -> String? { locked ? nil : inner.get(key) }
+            func set(_ value: String, for key: String) { inner.set(value, for: key) }
+            func remove(_ key: String) { inner.remove(key) }
+            func exists(_ key: String) -> Bool? { locked ? nil : inner.get(key) != nil }
+        }
+        let dir = tempDir(), secrets = Locked()
+        let s1 = YouTubeMusicAccountStore(directory: dir, secrets: secrets)
+        let a = try #require(s1.upsert(cookieHeader: cookieA, visitorData: nil, identity: identity("A")))
+        _ = try #require(s1.upsert(cookieHeader: cookieB, visitorData: nil, identity: nil))
+        secrets.locked = true
+        let s2 = YouTubeMusicAccountStore(directory: dir, secrets: secrets)
+        #expect(s2.list().count == 2, "a locked Keychain is not a missing credential")
+        secrets.locked = false
+        #expect(YouTubeMusicAccountStore(directory: dir, secrets: secrets).list().contains { $0.id == a.id })
+    }
+
+    @Test func aRemovalDuringACookieUpdateLeavesNoOrphanedSecret() throws {
+        final class Racy: YTMSecretStore, @unchecked Sendable {
+            let inner = YTMMemorySecretStore(); let lock = NSLock(); var onSet: (() -> Void)?
+            func get(_ key: String) -> String? { inner.get(key) }
+            func set(_ value: String, for key: String) {
+                let hook = lock.withLock { let h = onSet; onSet = nil; return h }
+                hook?()
+                inner.set(value, for: key)
+            }
+            func remove(_ key: String) { inner.remove(key) }
+            func exists(_ key: String) -> Bool? { inner.get(key) != nil }
+        }
+        let dir = tempDir(), secrets = Racy()
+        let store = YouTubeMusicAccountStore(directory: dir, secrets: secrets)
+        let a = try #require(store.upsert(cookieHeader: cookieA, visitorData: nil, identity: nil))
+        // The account is removed by another thread while the rotated cookie is being written.
+        secrets.onSet = { Thread.detachNewThread { store.remove(a.id) }; Thread.sleep(forTimeInterval: 0.15) }
+        store.updateCookie(id: a.id, header: cookieA + "; X=1")
+        Thread.sleep(forTimeInterval: 0.3)
+        #expect(store.record(a.id) == nil)
+        #expect(secrets.inner.get(YouTubeMusicAccountStore.cookieKey(a.id)) == nil, "the removed account's cookie must not stay in the Keychain")
     }
 
     @Test func oldAndForeignFilesStillLoad() throws {
@@ -469,6 +531,20 @@ extension YTMIdentityRow {
         return YouTubeMusicClient(http: MusicHTTP(transport: t), session: s, sleep: { _ in })
     }
 
+    @Test func anAnonymousRequestCarriesTheGuestVisitorNotTheAccountOne() async throws {
+        let t = AcctTransport { req in
+            if (req.url?.absoluteString ?? "").contains("sw.js_data") { return AcctTransport.Reply(body: Data(")]}'\n[[\"a\",\"b\",[\"CgtGUESTVISITOR\"]]]".utf8)) }
+            return reply("{}")
+        }
+        let c = makeClient(t)   // signed in, session visitor "CgtV"
+        _ = try await c.suggestions("tum hi ho")
+        let req = try #require(t.last("get_search_suggestions"))
+        let visitor = ((body(req)["context"] as? [String: Any])?["client"] as? [String: Any])?["visitorData"] as? String
+        #expect(visitor == "CgtGUESTVISITOR")
+        #expect(req.value(forHTTPHeaderField: "x-goog-visitor-id") == "CgtGUESTVISITOR")
+        #expect(req.value(forHTTPHeaderField: "cookie") == nil)
+    }
+
     @Test func libraryWriteCarriesTheAccountAndFailsOnAStaleToken() async throws {
         let t = AcctTransport { _ in reply(#"{"feedbackResponses":[{"isProcessed":true}]}"#) }
         let w = YouTubeMusicWriter(client: makeClient(t))
@@ -568,6 +644,24 @@ extension YTMIdentityRow {
         #"{"toggleMenuServiceItemRenderer":{"defaultIcon":{"iconType":"\#(d)"},"toggledIcon":{"iconType":"\#(t)"},"defaultServiceEndpoint":{"feedbackEndpoint":{"feedbackToken":"\#(dt)"}},"toggledServiceEndpoint":{"feedbackEndpoint":{"feedbackToken":"\#(tt)"}}}}"#
     }
 
+    @Test func removingAnotherAccountKeepsTheWebLoginOfTheOneInUse() {
+        #expect(!YouTubeMusicAccountManager.shouldForgetWebSignIn(removed: "b", wasActive: false, webAccountKey: "a"))
+        #expect(YouTubeMusicAccountManager.shouldForgetWebSignIn(removed: "b", wasActive: false, webAccountKey: "b"))
+        #expect(YouTubeMusicAccountManager.shouldForgetWebSignIn(removed: "a", wasActive: true, webAccountKey: "a"))
+        #expect(!YouTubeMusicAccountManager.shouldForgetWebSignIn(removed: "b", wasActive: false, webAccountKey: nil))
+    }
+
+    @Test func rowsOnLaterPagesKeepTheirLibraryToggle() async throws {
+        let page = "{\"continuationContents\":{\"musicPlaylistShelfContinuation\":{\"contents\":[\(rowWithMenu("later1", menu: toggle("LIBRARY_SAVED", "LIBRARY_ADD", "R", "A")))]}}}"
+        let t = AcctTransport { _ in reply(page) }
+        let session = YouTubeMusicSessionImpl(visitorData: "CgtV")
+        session.activate(cookieHeader: cookieA, visitorData: "CgtV", dataSyncID: nil, pageID: nil)
+        let client = YouTubeMusicClient(http: MusicHTTP(transport: t), session: session, sleep: { _ in })
+        let bag = YTMToggleBag()
+        _ = try await client.remainingPlaylistRows(firstRows: [], token: "TOKEN", total: nil, state: YTMPagingState(), toggles: bag)
+        #expect(bag.all["later1"]?.removeToken == "R")
+    }
+
     @Test func addDirectionDefaultMeansNotInLibrary() {
         let t = YTMLibraryToggleParser.parse(menu: parse(#"{"items":[\#(toggle("LIBRARY_ADD", "LIBRARY_SAVED", "ADD_T", "REM_T"))]}"#))
         #expect(t == MusicLibraryToggle(inLibrary: false, addToken: "ADD_T", removeToken: "REM_T"))
@@ -665,7 +759,7 @@ extension YTMIdentityRow {
         let s = YouTubeMusicSessionImpl(visitorData: "v")
         s.activate(cookieHeader: cookieA, visitorData: "v", dataSyncID: nil, pageID: nil)
         let client = YouTubeMusicClient(http: MusicHTTP(transport: t), session: s, sleep: { _ in })
-        let suite = try #require(UserDefaults(suiteName: "ytm.history.test." + UUID().uuidString))
+        let suite = try #require(TestDefaults.make("ytm.history.test." + UUID().uuidString))
         let r = await MainActor.run { YTMHistoryReporter(client: client, defaults: suite) }
         await r.progress(videoID: "v", position: 100, durationSeconds: 200)
         #expect(t.requests.isEmpty)
@@ -809,6 +903,18 @@ extension YTMIdentityRow {
         #expect(t.requests.isEmpty)
     }
 
+    @Test func creatingOrEditingAPlaylistIsNeverRepeatedAfterAServerError() async {
+        let s = YouTubeMusicSessionImpl(visitorData: "v")
+        s.activate(cookieHeader: cookieA, visitorData: "v", dataSyncID: "d", pageID: nil)
+        let t = AcctTransport { _ in reply("{}", status: 503) }
+        let client = YouTubeMusicClient(http: MusicHTTP(transport: t), session: s, sleep: { _ in })
+        _ = try? await client.post(YTMWriteBodies.Path.createPlaylist, body: ["title": "x"])
+        _ = try? await client.post(YTMWriteBodies.Path.edit, body: ["playlistId": "p"])
+        #expect(t.count("/playlist/create") == 1 && t.count("/browse/edit_playlist") == 1, "a repeat could make a second playlist or add a song twice")
+        _ = try? await client.post("browse", body: ["browseId": "FEmusic_home"])
+        #expect(t.count("/browse") == 3, "reads are still retried")
+    }
+
     @Test func aPostIsSentOnceAndANetworkFailureIsUncertain() async {
         let s = YouTubeMusicSessionImpl(visitorData: "v")
         s.activate(cookieHeader: cookieA, visitorData: "v", dataSyncID: "d", pageID: nil)
@@ -946,6 +1052,24 @@ extension YTMIdentityRow {
     }
 
     /// Other saved accounts keep their sessions (no timer, no wholesale wipe); removing one deletes its Keychain items.
+    @Test func aSignInThatWasWaitingDoesNotUndoASignOutThatHappenedMeanwhile() async throws {
+        let inner = transport(list: oneChannel)
+        let gate = GateTransport(inner)
+        let session = YouTubeMusicSessionImpl(visitorData: "CgtANON")
+        let provider = YouTubeMusicFullProvider(http: MusicHTTP(transport: gate), session: session)
+        let store = YouTubeMusicAccountStore(directory: tempDir(), secrets: YTMMemorySecretStore())
+        let m = YouTubeMusicAccountManager(provider: provider, session: session, store: store, keepAlive: false)
+        let signIn = Task { try await m.signIn(cookieHeader: cookieA) }
+        for _ in 0..<2_000 where !gate.isHolding { try await Task.sleep(nanoseconds: 1_000_000) }
+        #expect(gate.isHolding)
+        m.signOut()
+        gate.release()
+        let outcome = await signIn.result
+        if case .success = outcome { Issue.record("the sign-in finished although the person signed out meanwhile") }
+        #expect(store.list().isEmpty && store.activeID == nil)
+        #expect(!session.isSignedIn)
+    }
+
     @Test func signOutKeepsOtherSavedAccountsAndRemoveDeletesThem() async throws {
         let secrets = YTMMemorySecretStore()
         let (m, _, store) = make(transport(list: oneChannel), secrets: secrets)
@@ -1076,7 +1200,7 @@ extension YTMIdentityRow {
     }
 
     @Test func choicesPersistAndSignedOutKeepsEverythingLocal() throws {
-        let suite = try #require(UserDefaults(suiteName: "ytm.source.test." + UUID().uuidString))
+        let suite = try #require(TestDefaults.make("ytm.source.test." + UUID().uuidString))
         let store = MusicLibrarySourceStore(defaults: suite)
         #expect(store.source == nil && store.policy == MusicPlacementPolicy())
         store.source = .youTubeMusic(accountID: "ga-9")

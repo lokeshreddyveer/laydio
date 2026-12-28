@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import Laydio
 
-@MainActor @Suite("Round 16 leftovers") struct Round16LeftoverTests {
+@MainActor @Suite("Regression set 16") struct RegressionSet16Tests {
     @Test func aWritingCreditIsOneJobWhicheverOfItsTwoNamesASourceUsed() {
         let film = MusicEntityID.provisional(kind: .film, providerUID: "f:1"), person = MusicEntityID.provisional(kind: .person, providerUID: "p:1")
         let a = MusicEdge(subject: film, predicate: .writtenBy, object: person, role: .writer)

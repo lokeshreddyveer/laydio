@@ -16,6 +16,8 @@ final class MusicRemoteClient {
     }
 
     private(set) var status = Status.idle
+    /// How long a connection may take to finish its handshake; tests shorten it.
+    @ObservationIgnored var connectTimeout: Double = 10
     private(set) var remote: MusicRemoteState?
     private(set) var remoteName = ""
     private(set) var remoteID = ""
@@ -33,7 +35,6 @@ final class MusicRemoteClient {
     private struct Pending {
         var mode: MusicRemoteHandshake.Mode
         var secret: Data
-        var key: Curve25519.KeyAgreement.PrivateKey
         var nonce: Data
         var expectedHostID: String?
         var phase = 0
@@ -49,6 +50,7 @@ final class MusicRemoteClient {
     /// With a code, pairs with the device and keeps the key. Without one, the device must already be paired.
     func connect(to peer: MusicPeer, code: String?) {
         disconnect()
+        guard peer.speaks(MusicRemoteLimits.version) else { status = .failed(MusicRemoteError.unsupportedVersion.message); return }
         let mode: MusicRemoteHandshake.Mode
         let secret: Data
         if let code {
@@ -59,7 +61,7 @@ final class MusicRemoteClient {
             guard let record = paired.record(peer.id, role: .host) else { status = .failed(MusicRemoteError.notPaired.message); return }
             mode = .session; secret = record.key
         }
-        pending = Pending(mode: mode, secret: secret, key: MusicRemoteHandshake.newKeyPair(), nonce: MusicRemoteHandshake.randomNonce(),
+        pending = Pending(mode: mode, secret: secret, nonce: MusicRemoteHandshake.randomNonce(),
                           expectedHostID: mode == .session ? peer.id : nil)
         remoteName = peer.name
         status = .connecting
@@ -68,9 +70,11 @@ final class MusicRemoteClient {
         t.onReady = { [weak self] in self?.sendHello() }
         t.onFrame = { [weak self] frame in self?.handle(frame) }
         t.onClosed = { [weak self] reason in self?.closed(reason) }
-        timeout = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 10_000_000_000)
-            guard let self, self.status == .connecting else { return }
+        timeout?.cancel()
+        timeout = Task { [weak self, connectTimeout] in
+            try? await Task.sleep(nanoseconds: UInt64(connectTimeout * 1_000_000_000))
+            // A timer that was cancelled (another device was chosen) must not fail the attempt that replaced it.
+            guard !Task.isCancelled, let self, self.status == .connecting else { return }
             self.fail(.timedOut)
         }
         t.start()
@@ -97,8 +101,7 @@ final class MusicRemoteClient {
 
     private func sendHello() {
         guard let p = pending else { return }
-        let hello = MusicRemoteHello(mode: p.mode, deviceID: deviceID(), name: deviceName,
-                                     publicKey: p.key.publicKey.rawRepresentation, nonce: p.nonce)
+        let hello = MusicRemoteHello(mode: p.mode, deviceID: deviceID(), name: deviceName, publicKey: Data(), nonce: p.nonce)
         guard let data = try? JSONEncoder().encode(hello) else { fail(.malformed("hello")); return }
         transport?.send(data)
     }
@@ -107,13 +110,15 @@ final class MusicRemoteClient {
         guard var p = pending else { handleActive(frame); return }
         if p.phase == 0 {
             let hello: MusicRemoteHello
-            do { hello = try MusicRemoteHello.decode(frame) } catch { fail(.malformed("hello")); return }
+            do { hello = try MusicRemoteHello.decode(frame) } catch { fail((error as? MusicRemoteError) ?? .malformed("hello")); return }
             if let text = hello.error { failText(text); return }
             if let expected = p.expectedHostID, hello.deviceID != expected { fail(.authenticationFailed); return }
-            let mine = p.key.publicKey.rawRepresentation
-            guard let keys = try? MusicRemoteHandshake.derive(
-                privateKey: p.key, peerPublic: hello.publicKey, mode: p.mode, secret: p.secret, controllerNonce: p.nonce,
-                hostNonce: hello.nonce, controllerPublic: mine, hostPublic: hello.publicKey) else { fail(.authenticationFailed); return }
+            guard hello.publicKey.count == 32,
+                  let exchange = try? MusicRemoteHandshake.exchange(mode: p.mode, secret: p.secret, controllerID: deviceID(), hostID: hello.deviceID,
+                                                                    controllerNonce: p.nonce, hostNonce: hello.nonce),
+                  let keys = try? MusicRemoteHandshake.keys(exchange, peerShare: hello.publicKey, mode: p.mode, controller: true, ownName: deviceName, peerName: hello.name),
+                  let share = try? JSONEncoder().encode(MusicRemoteShare(publicKey: exchange.share)) else { fail(.authenticationFailed); return }
+            transport?.send(share)
             sealer = MusicRemoteSealer(key: keys.controllerToHost)
             opener = MusicRemoteSealer(key: keys.hostToController)
             p.pairKey = keys.pairKey.withUnsafeBytes { Data($0) }
@@ -167,7 +172,8 @@ final class MusicRemoteClient {
         t?.onClosed = nil
         t?.close(nil)
         remote = nil
-        status = .failed(text)
+        // A refusal comes from the other device before anything is proven, so what it shows is cut down to a short plain line.
+        status = .failed(String(MusicRemoteSanitizer.text(text).prefix(MusicRemoteLimits.maxName * 2)))
     }
 
     private func closed(_ reason: MusicRemoteError?) {

@@ -223,7 +223,8 @@ struct MusicLyricsPlainView: View {
     @AppStorage(MusicLyricsPrefs.textStepKey) private var textStep = 1
     @AppStorage(MusicLyricsPrefs.alignmentKey) private var alignRaw = 0
 
-    private var lineSize: Double { 26 * MusicLyricsPrefs.textSteps[min(max(0, textStep), MusicLyricsPrefs.textSteps.count - 1)] }
+    @ScaledMetric(relativeTo: .body) private var dynamicType: CGFloat = 1
+    private var lineSize: Double { 26 * MusicDynamicTypeScale.factor(dynamicType) * MusicLyricsPrefs.textSteps[min(max(0, textStep), MusicLyricsPrefs.textSteps.count - 1)] }
     private var align: MusicLyricsAlignment { MusicLyricsAlignment(rawValue: alignRaw) ?? .automatic }
     private var hAlign: HorizontalAlignment { align == .center ? .center : (align == .end ? .trailing : .leading) }
     private var frameAlign: Alignment { align == .center ? .center : (align == .end ? .trailing : .leading) }

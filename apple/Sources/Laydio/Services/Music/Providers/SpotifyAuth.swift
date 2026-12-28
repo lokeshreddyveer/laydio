@@ -197,6 +197,8 @@ actor SpotifyAuth {
     private let store: SpotifySecretStore
     private let openURL: @Sendable (URL) async -> Bool
     private var refreshing: Task<TokenSet, Error>?
+    /// Bumped when the tokens are cleared, so a refresh that was already in flight cannot write them back.
+    private var tokenEpoch = 0
     private var appTokenTask: Task<TokenSet, Error>?
     private var appToken: (value: String, expires: Date)?
     nonisolated private let cache: SpotifyAccessCache
@@ -310,6 +312,7 @@ actor SpotifyAuth {
     func signOut() { clearTokens() }
 
     private func clearTokens() {
+        tokenEpoch &+= 1
         store.write(nil, for: Key.access); store.write(nil, for: Key.refresh); store.write(nil, for: Key.expiry)
         cache.invalidate()
     }
@@ -352,21 +355,31 @@ actor SpotifyAuth {
     }
 
     private func refresh() async throws -> String {
-        if let running = refreshing { return try await running.value.access }
+        if let running = refreshing {
+            let joinedAt = tokenEpoch
+            let access = try await running.value.access
+            guard joinedAt == tokenEpoch else { throw MusicError.notSignedIn("spotify") }
+            return access
+        }
         guard let rt = store.read(Key.refresh), let cid = clientID else { throw MusicError.notSignedIn("spotify") }
         let http = self.http
         let task = Task { try await Self.tokenRequest(http, ["grant_type": "refresh_token", "refresh_token": rt, "client_id": cid]) }
         refreshing = task
+        let epoch = tokenEpoch
         defer { refreshing = nil }
         do {
             let t = try await task.value
+            // Signed out (or in again) while the refresh was out: the answer belongs to a session that is gone, and a newer one is left alone.
+            guard epoch == tokenEpoch else { throw MusicError.notSignedIn("spotify") }
             save(t, previousRefresh: rt)
             return t.access
         } catch MusicError.notSignedIn {
-            clearTokens(); throw MusicError.notSignedIn("spotify")
+            if epoch == tokenEpoch { clearTokens() }
+            throw MusicError.notSignedIn("spotify")
         } catch MusicError.network(let m) where m == "HTTP 400" {
             // The refresh token was revoked or expired: the person has to sign in again.
-            clearTokens(); throw MusicError.notSignedIn("spotify")
+            if epoch == tokenEpoch { clearTokens() }
+            throw MusicError.notSignedIn("spotify")
         }
     }
 

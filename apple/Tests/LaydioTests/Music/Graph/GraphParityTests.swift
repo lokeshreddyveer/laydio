@@ -96,3 +96,47 @@ private typealias T = GraphTestSupport
         #expect(try await m.counts().entities == 0)
     }
 }
+
+@Suite("Merging two edges from the same source keeps the stronger observation") struct MergeKeepsNewestFactTests {
+    private func scores(older loserIsNewer: Bool) async throws -> [Float?] {
+        let (s, dir) = T.makeStore(); defer { T.cleanup(dir) }
+        let ids = try await s.upsert([
+            T.person("Winner Person", ids: [T.provider("w:p")]), T.person("Loser Person", ids: [T.provider("l:p")]),
+            MusicEntityDraft(kind: .film, name: "Some Film", year: 2010, externalIDs: [ExternalID(.tmdbMovie, "55")]),
+        ]).map(\.id)
+        let (w, l, film) = (ids[0], ids[1], ids[2])
+        let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+        let src = MusicSourceID("jiosaavn")
+        _ = try await s.addEdges([MusicEdgeClaim(MusicEdge(subject: film, predicate: .composedBy, object: w, role: .composer), T.claim(src, score: 0.9, at: t0))])
+        _ = try await s.addEdges([MusicEdgeClaim(MusicEdge(subject: film, predicate: .composedBy, object: l, role: .composer), T.claim(src, score: 0.3, at: t0.addingTimeInterval(loserIsNewer ? 100 : -100)))])
+        _ = try await s.mergeEntities(winner: w, loser: l, byUser: false)
+        return try await s.facts(for: MusicEdgeKey(subject: film, predicate: .composedBy, object: w, qualifier: "composer")).map(\.score)
+    }
+
+    private func inMemoryScores(loserIsNewer: Bool) async throws -> [Float?] {
+        let g = MusicInMemoryGraph()
+        let ids = try await g.upsert([
+            T.person("Winner Person", ids: [T.provider("w:p")]), T.person("Loser Person", ids: [T.provider("l:p")]),
+            MusicEntityDraft(kind: .film, name: "Some Film", year: 2010, externalIDs: [ExternalID(.tmdbMovie, "55")]),
+        ]).map(\.id)
+        let (w, l, film) = (ids[0], ids[1], ids[2])
+        let t0 = Date(timeIntervalSince1970: 1_800_000_000), src = MusicSourceID("jiosaavn")
+        _ = try await g.addEdges([MusicEdgeClaim(MusicEdge(subject: film, predicate: .composedBy, object: w, role: .composer), T.claim(src, score: 0.9, at: t0))])
+        _ = try await g.addEdges([MusicEdgeClaim(MusicEdge(subject: film, predicate: .composedBy, object: l, role: .composer), T.claim(src, score: 0.3, at: t0.addingTimeInterval(loserIsNewer ? 100 : -100)))])
+        _ = try await g.mergeEntities(winner: w, loser: l, byUser: false)
+        return try await g.facts(for: MusicEdgeKey(subject: film, predicate: .composedBy, object: w, qualifier: "composer")).map(\.score)
+    }
+
+    @Test func theInMemoryGraphFollowsTheSameRule() async throws {
+        #expect(try await inMemoryScores(loserIsNewer: true) == [0.3])
+        #expect(try await inMemoryScores(loserIsNewer: false) == [0.9])
+    }
+
+    @Test func theNewerObservationWins() async throws {
+        #expect(try await scores(older: true) == [0.3])
+    }
+
+    @Test func anOlderObservationDoesNotReplaceTheWinnersFact() async throws {
+        #expect(try await scores(older: false) == [0.9])
+    }
+}

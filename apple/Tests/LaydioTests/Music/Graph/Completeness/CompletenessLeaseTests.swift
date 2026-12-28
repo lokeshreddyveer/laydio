@@ -51,6 +51,27 @@ import Testing
         #expect(tracker.state(p) == .idle)
     }
 
+    @Test func anOldRunFinishingDoesNotEndTheNewerRun() async throws {
+        let g = MusicInMemoryGraph()
+        let t = CompletenessTransport()
+        t.add("action=wbsearchentities", F.data("{\"search\":[]}"))
+        t.add("query.wikidata.org", F.sparql([]))
+        t.hold = true
+        let p = try await g.upsert(MusicEntityDraft(kind: .person, name: "Nobody Known", externalIDs: [ExternalID(.canon, "p|n")])).id
+        let pass = MusicPersonCompleteness(resolver: MusicEntityResolver(store: g, sources: []), transport: t)
+        let tracker = MusicCompletenessTracker()
+        let coord = MusicEntityCompletenessCoordinator(pass: pass, tracker: tracker) { _ in }
+        coord.begin(p)
+        try await Task.sleep(for: .milliseconds(30))
+        coord.end(p)
+        coord.begin(p)                                   // the page is reopened while the first run winds down
+        try await Task.sleep(for: .milliseconds(120))    // the first run returns now
+        #expect(coord.started == 2)
+        #expect(tracker.isRunning(p), "the newer run is still working and must still show as running")
+        coord.end(p)
+        t.hold = false
+    }
+
     @Test func songsAndPlaylistsAreIgnored() {
         #expect(!MusicEntityCompletenessCoordinator.handles(.recording) && !MusicEntityCompletenessCoordinator.handles(.playlist))
         #expect(MusicEntityCompletenessCoordinator.handles(.person) && MusicEntityCompletenessCoordinator.handles(.film) && MusicEntityCompletenessCoordinator.handles(.release))

@@ -14,6 +14,7 @@ struct MusicPlaylistMoreLikeThis: View {
     @Environment(\.laydioAccent) private var accent
 
     private var seeds: [MusicTrack] { MusicPlaylistSuggestions.seeds(from: tracks) }
+    @State private var generation = LoadGeneration()
     private var taskKey: String { seeds.map(\.uid).joined(separator: ",") + "#\(refresh)" }
 
     var body: some View {
@@ -71,8 +72,9 @@ struct MusicPlaylistMoreLikeThis: View {
     private func load() async {
         let seeds = self.seeds
         guard let first = seeds.first, let provider = hub.registry.provider(id: first.providerID) as? any MusicMetadataProvider else { items = []; return }
+        let mine = generation.begin()
         loading = true
-        defer { loading = false }
+        defer { if generation.isCurrent(mine) { loading = false } }
         do {
             let found = try await provider.recommendations(seedTrackIDs: seeds.map(\.id), limit: 30)
             guard !Task.isCancelled else { return }
@@ -80,7 +82,7 @@ struct MusicPlaylistMoreLikeThis: View {
             items = MusicPlaylistSuggestions.select(found, existing: tracks, blocked: { lib.isBlacklisted($0) })
             MusicDebugLog.log("playlist", "more like this: \(items.count) of \(found.count) kept from \(seeds.count) seeds")
         } catch {
-            guard !(error is CancellationError) else { return }
+            guard !(error is CancellationError), !Task.isCancelled, generation.isCurrent(mine) else { return }
             items = []
             MusicDebugLog.log("playlist", "more like this unavailable: \(error.localizedDescription)")
         }

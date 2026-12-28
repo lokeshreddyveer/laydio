@@ -30,6 +30,22 @@ struct TransportSecurityTests {
         #expect(RedirectPolicy.sanitized(redirected, after: original).url?.scheme == "https")
     }
 
+    @Test func aRedirectFromHTTPSToPlainHTTPIsNeverFollowedEvenForALocalServer() {
+        let original = URLRequest(url: URL(string: "https://music.example.com/rest/stream")!)
+        #expect(RedirectPolicy.next(URLRequest(url: URL(string: "http://192.168.1.20:4533/a")!), after: original) == nil)
+        #expect(RedirectPolicy.next(URLRequest(url: URL(string: "http://nas.local/a")!), after: original) == nil)
+        #expect(RedirectPolicy.next(URLRequest(url: URL(string: "http://cdn.example.net/a")!), after: original)?.url?.scheme == "https", "a public address is asked for over https instead")
+    }
+
+    @Test func aPlainServerMayRedirectWithinPlainHTTPOnTheLocalNetworkAndDropsItsLogin() throws {
+        var original = URLRequest(url: URL(string: "http://192.168.1.20:4533/rest/stream?id=1")!)
+        original.setValue("Bearer secret", forHTTPHeaderField: "Authorization")
+        var next = URLRequest(url: URL(string: "http://192.168.1.21:4533/rest/stream?id=1")!)
+        next.setValue("Bearer secret", forHTTPHeaderField: "Authorization")
+        let followed = try #require(RedirectPolicy.next(next, after: original))
+        #expect(followed.value(forHTTPHeaderField: "Authorization") == nil)
+    }
+
     @Test func bothAppsKeepTransportSecurityOn() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         for path in ["Configuration/Info.plist", "../ios/Laydio/Info.plist"] {

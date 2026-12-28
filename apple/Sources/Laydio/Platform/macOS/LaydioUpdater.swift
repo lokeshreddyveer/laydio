@@ -15,7 +15,7 @@ final class LaydioUpdater {
     var isAvailable: Bool { controller != nil }
     private init() {
         let hasFeed = Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") != nil
-        controller = hasFeed ? SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil) : nil
+        controller = Self.shouldRun(hasFeed: hasFeed, isolated: TestIsolation.isIsolated) ? SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil) : nil
     }
     func checkForUpdates() { controller?.checkForUpdates(nil) }
     #else
@@ -23,6 +23,9 @@ final class LaydioUpdater {
     private init() {}
     func checkForUpdates() {}
     #endif
+
+    /// The updater keeps its own state in the app's real preferences and reaches the network, so a test or automation launch never starts it.
+    nonisolated static func shouldRun(hasFeed: Bool, isolated: Bool) -> Bool { hasFeed && !isolated }
 
     /// Called once at launch so the updater (and its daily background check) is running.
     func start() { _ = isAvailable }

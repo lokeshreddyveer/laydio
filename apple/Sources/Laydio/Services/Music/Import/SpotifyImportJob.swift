@@ -165,7 +165,7 @@ enum ImportUpdate {
     /// (a track that went to the top is one move, not many). Both lists must hold the same ids.
     static func minimalMoves(current: [String], target: [String]) -> [Move] {
         guard current != target, Set(current) == Set(target), current.count == target.count else { return [] }
-        let pos = Dictionary(uniqueKeysWithValues: target.enumerated().map { ($1, $0) })
+        let pos = Dictionary(target.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })   // a repeated id must not trap
         let seq = current.map { pos[$0] ?? 0 }
         // Longest increasing subsequence by patience sorting.
         var tails: [Int] = [], tailIdx: [Int] = [], prev = [Int](repeating: -1, count: seq.count)
@@ -290,9 +290,10 @@ final class SpotifyImportJob {
             phase = .reading; bump()
             let registry = self.registry
             task = Task { [weak self] in
-                do { let l = try await YouTubeListReader.read(yt, registry: registry); self?.finishReading([l]) }
-                catch let e as ImportError { self?.phase = .failed(e); self?.bump() }
-                catch { self?.phase = .failed(.unreadable); self?.bump() }
+                // A read that ends after cancel() or reset() must not put the screen back: those already set the phase.
+                do { let l = try await YouTubeListReader.read(yt, registry: registry); guard !Task.isCancelled else { return }; self?.finishReading([l]) }
+                catch let e as ImportError { guard !Task.isCancelled else { return }; self?.phase = .failed(e); self?.bump() }
+                catch { guard !Task.isCancelled else { return }; self?.phase = .failed(.unreadable); self?.bump() }
             }
             return
         }
@@ -301,9 +302,9 @@ final class SpotifyImportJob {
         phase = .reading; bump()
         let reader = self.reader
         task = Task { [weak self] in
-            do { let l = try await reader(link); self?.finishReading([l]) }
-            catch let e as ImportError { self?.phase = .failed(e); self?.bump() }
-            catch { self?.phase = .failed(.unreadable); self?.bump() }
+            do { let l = try await reader(link); guard !Task.isCancelled else { return }; self?.finishReading([l]) }
+            catch let e as ImportError { guard !Task.isCancelled else { return }; self?.phase = .failed(e); self?.bump() }
+            catch { guard !Task.isCancelled else { return }; self?.phase = .failed(.unreadable); self?.bump() }
         }
     }
 
@@ -496,11 +497,20 @@ final class SpotifyImportJob {
         if newKeys == rec.keys { sources.set(updated, for: id); return UpdateSummary(added: 0, removed: 0, upToDate: true) }
         var picks: [String: MusicTrack] = [:]
         var requests = 0
+        var failed = Set<String>()   // songs whose search itself failed: not a miss, so they are neither cached nor marked as seen
         for k in newKeys {
             guard let src = bySrc[k] else { continue }
             if let c = cache.lookup(k) { if c.tier != .missing, let p = c.pick { picks[k] = p }; continue }
             if case .stop(let e) = await admit() { throw e }
-            let ranked = ImportMatcher.rank(source: src, results: (try? await search(ImportMatcher.searchQuery(for: src))) ?? [])
+            let found: [MusicTrack]
+            do { found = try await search(ImportMatcher.searchQuery(for: src)) }
+            catch is CancellationError { throw CancellationError() }
+            catch {
+                failed.insert(k); requests += 1
+                await sleeper(ImportPacing.delay(afterRequest: requests))
+                continue
+            }
+            let ranked = ImportMatcher.rank(source: src, results: found)
             let tier = ImportMatcher.tier(ranked.first?.score ?? 0)
             cache.set(ImportMatchRecord(key: k, tier: tier, pick: tier == .missing ? nil : ranked.first?.track, candidates: tier == .matched ? [] : ranked.map(\.track), updatedAt: Date()))
             if tier != .missing, let t = ranked.first?.track { picks[k] = t }
@@ -528,7 +538,7 @@ final class SpotifyImportJob {
                 working = ImportUpdate.apply([m], to: working)
             }
         }
-        updated.keys = newKeys
+        updated.keys = newKeys.filter { !failed.contains($0) }   // a song whose search failed is still new at the next check
         sources.set(updated, for: id)
         return UpdateSummary(added: plan.add.count, removed: plan.remove.count, upToDate: false)
     }

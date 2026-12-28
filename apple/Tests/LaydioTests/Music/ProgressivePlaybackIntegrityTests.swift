@@ -42,7 +42,7 @@ private func song(_ id: String) -> MusicTrack { MusicTrack(id: id, providerID: "
         let list = src.list(); await list.loadIfNeeded()
         let rec = Recorder()
         let task = Task { await run(list, rec: rec) }
-        try? await Task.sleep(nanoseconds: 100_000_000)
+        await waitFor { rec.started.count == 1 }
         #expect(rec.started == [["1", "2"]], "it started while pages 2 and 3 are still unanswered")
         #expect(rec.extended.isEmpty)
         src.release(1); src.release(2)
@@ -65,7 +65,7 @@ private func song(_ id: String) -> MusicTrack { MusicTrack(id: id, providerID: "
         let rec = Recorder()
         var newer = false
         let task = Task { await run(list, rec: rec, superseded: { newer }) }
-        try? await Task.sleep(nanoseconds: 50_000_000)
+        await waitFor { rec.started.count == 1 }
         newer = true; src.release(1)
         _ = await task.value
         #expect(rec.started == [["1"]] && rec.extended.isEmpty)
@@ -102,10 +102,10 @@ private func song(_ id: String) -> MusicTrack { MusicTrack(id: id, providerID: "
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("progressive-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let suite = "progressive.\(UUID().uuidString)"
-        let h = MusicHub(directory: root, defaults: UserDefaults(suiteName: suite)!)
+        let h = MusicHub(directory: root, defaults: TestDefaults.make(suite)!)
         h.library.settings.consentDone = true
         h.player.stopAndClear()
-        return (h, { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite); try? FileManager.default.removeItem(at: root) })
+        return (h, { TestDefaults.make(suite)?.removePersistentDomain(forName: suite); try? FileManager.default.removeItem(at: root) })
     }
 
     @Test func normalPlayKeepsTheListsOrderWhenTheRestJoins() throws {

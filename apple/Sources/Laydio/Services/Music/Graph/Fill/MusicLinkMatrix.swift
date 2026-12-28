@@ -173,6 +173,12 @@ enum MusicLinkMatrix {
         var seq = 0
         var names: [MusicEntityID: MusicEntitySnapshot] = [canonical: snap]
 
+        /// Names the entities not yet known in one read (a failed read leaves them to the one-by-one path in `name`).
+        func prefetch(_ ids: [MusicEntityID]) async {
+            let missing = ids.filter { names[$0] == nil }
+            guard missing.count > 1, let found = try? await store.liveEntities(missing) else { return }
+            for (asked, s) in found { names[asked] = s; names[s.id] = s }
+        }
         func name(_ e: MusicEntityID) async -> MusicEntitySnapshot? {
             if let s = names[e] { return s }
             let live = (try? await store.resolve(e)) ?? e
@@ -225,6 +231,8 @@ enum MusicLinkMatrix {
 
         // Direct edges, both directions.
         var songs: [MusicEntityID] = []
+        // Every neighbour is named in one read, so the loop below reads from memory.
+        await prefetch(edges.filter { !$0.tombstone }.map { $0.subject == canonical ? $0.object : $0.subject })
         for e in edges where !e.tombstone {
             let outgoing = e.subject == canonical
             let other = outgoing ? e.object : e.subject
@@ -283,8 +291,11 @@ enum MusicLinkMatrix {
         }
         // Second hop through the songs: an album, a film, a playlist and a person have the credits, albums, films and playlists of their songs.
         if kind != .song {
-            for s in Array(Set(songs)).sorted().prefix(songBudget) {
-                let se = (try? await store.edges(of: s, predicate: nil, direction: .both, limit: 100)) ?? []
+            let songIDs = Array(Array(Set(songs)).sorted().prefix(songBudget))
+            let songEdges = (try? await store.edges(ofEach: songIDs, predicate: nil, direction: .both, limitEach: 100)) ?? [:]
+            await prefetch(songIDs.flatMap { s in (songEdges[s] ?? []).filter { !$0.tombstone }.map { $0.subject == s ? $0.object : $0.subject } })
+            for s in songIDs {
+                let se = songEdges[s] ?? []
                 for e in se where !e.tombstone {
                     let outgoing = e.subject == s
                     switch e.predicate {
