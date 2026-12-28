@@ -3,7 +3,7 @@ import Foundation
 /// Community's lyrics service, read side. Lyrics are filed under a video id; with a known length the server may answer with another upload of
 /// the same song. Keyed by revision so a cached copy can be revalidated with If-None-Match.
 struct CommunityLyricsProvider: MusicLyricsRequestProvider {
-    static let base = URL(string: "https://lyrics.limusic.app")!
+    static let base = BuiltInCommunityLyrics.address()
     static let timeout = 2.0
     static let hintTimeout = 8.0
     private let http: MusicHTTP
@@ -25,7 +25,7 @@ struct CommunityLyricsProvider: MusicLyricsRequestProvider {
 
     /// `filedID` asks for exactly the id a cached lyric was filed under (revalidation); `revision` adds If-None-Match.
     func fetch(_ request: MusicLyricsRequest, filedID: String?, revision: Int?) async throws -> Fetch {
-        guard !request.searched, !request.isLocal, let asked = filedID ?? request.videoID, MusicLyricsText.plausibleVideoID(asked) else { return .none }
+        guard BuiltInCommunityLyrics.isAvailable, !request.searched, !request.isLocal, let asked = filedID ?? request.videoID, MusicLyricsText.plausibleVideoID(asked) else { return .none }
         let url = Self.base.appendingPathComponent("v1/lyrics/\(asked)")
         var q: [String: String] = [:]
         if filedID == nil, request.hasDuration, let d = request.roundedDuration {

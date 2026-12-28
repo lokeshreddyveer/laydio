@@ -23,6 +23,7 @@ TABLE = [  # (generated enum, compile flag, key file, line of a "name=value" fil
     ("GeneratedLastFMSecret", "LAYDIO_BUILTIN_LASTFM_SECRET", "lastfm-api-key.txt", 1),
     ("GeneratedAcoustID", "LAYDIO_BUILTIN_ACOUSTID", "acoustid-application-key.txt", None),
     ("GeneratedSetlistFM", "LAYDIO_BUILTIN_SETLISTFM", "setlistfm-api-key.txt", None),
+    ("GeneratedCommunityLyrics", "LAYDIO_BUILTIN_COMMUNITY_LYRICS", "community-lyrics-address.txt", None),
 ]
 
 def read_key(path, line):

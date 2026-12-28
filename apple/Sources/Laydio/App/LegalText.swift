@@ -7,10 +7,6 @@ enum LegalText {
 
 Laydio is built with software and data from other people. Thank you to everyone who made it.
 
-## Where Laydio's code comes from
-
-Laydio's Music and Podcasts engines (providers, playback, lyrics, the music and film graph, discovery, the library and their tests) were carried over from StreamSetu, an app by the same author, and adapted to run on their own. Laydio shares no code, package, data, settings or account with StreamSetu.
-
 ## On-device components
 
 - **Chromaprint 1.6.2** makes the acoustic fingerprint used to recognise a song you choose. Its own code is MIT licensed; it includes parts of FFmpeg under the GNU Lesser General Public License 2.1, so as a whole it is LGPL 2.1. It is included unmodified, with its LICENSE file, and uses Apple's vDSP for the FFT. Source: https://github.com/acoustid/chromaprint

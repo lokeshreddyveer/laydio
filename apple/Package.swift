@@ -9,6 +9,7 @@ let builtInFlag: [SwiftSetting] = [
     ("GeneratedTMDB", "LAYDIO_BUILTIN_TMDB"), ("GeneratedFanart", "LAYDIO_BUILTIN_FANART"),
     ("GeneratedLastFM", "LAYDIO_BUILTIN_LASTFM"), ("GeneratedLastFMSecret", "LAYDIO_BUILTIN_LASTFM_SECRET"),
     ("GeneratedAcoustID", "LAYDIO_BUILTIN_ACOUSTID"), ("GeneratedSetlistFM", "LAYDIO_BUILTIN_SETLISTFM"),
+    ("GeneratedCommunityLyrics", "LAYDIO_BUILTIN_COMMUNITY_LYRICS"),
 ]
 .filter { FileManager.default.fileExists(atPath: generatedDir + "/" + $0.0 + ".swift") }
 .map { .define($0.1) }

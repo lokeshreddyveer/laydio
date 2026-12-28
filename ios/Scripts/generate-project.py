@@ -52,7 +52,7 @@ TEAM = find_team()
 subprocess.run([sys.executable, "-I", os.path.join(ROOT, "..", "apple", "Scripts", "gen-builtin-key.py")], check=True, stdout=subprocess.DEVNULL)
 BUILTIN_FLAG = ""
 for _file, _flag in (("GeneratedTMDB", "LAYDIO_BUILTIN_TMDB"), ("GeneratedFanart", "LAYDIO_BUILTIN_FANART"), ("GeneratedLastFM", "LAYDIO_BUILTIN_LASTFM"),
-                     ("GeneratedLastFMSecret", "LAYDIO_BUILTIN_LASTFM_SECRET"), ("GeneratedAcoustID", "LAYDIO_BUILTIN_ACOUSTID"), ("GeneratedSetlistFM", "LAYDIO_BUILTIN_SETLISTFM")):
+                     ("GeneratedLastFMSecret", "LAYDIO_BUILTIN_LASTFM_SECRET"), ("GeneratedAcoustID", "LAYDIO_BUILTIN_ACOUSTID"), ("GeneratedSetlistFM", "LAYDIO_BUILTIN_SETLISTFM"), ("GeneratedCommunityLyrics", "LAYDIO_BUILTIN_COMMUNITY_LYRICS")):
     if os.path.exists(os.path.join(ROOT, SHARED_ROOT, "Generated", _file + ".swift")):
         BUILTIN_FLAG += " " + _flag
 
